@@ -19781,6 +19781,11 @@ export interface components {
              * @description Required when replacing an existing item
              */
             expected_revision?: number;
+            /**
+             * @description A new item is a note unless set. Omit it in an update to keep the current kind.
+             * @enum {string}
+             */
+            kind?: "note" | "video";
             /** @description Reference media, never attached to a post */
             media_ids?: string[] | null;
             /** @description Tentative date YYYY-MM-DD or empty. Does not schedule a post. */
@@ -19806,6 +19811,8 @@ export interface components {
             created_at: string;
             draft_text: string;
             id: string;
+            /** @enum {string} */
+            kind?: "note" | "video";
             media_ids: string[] | null;
             planned_date: string;
             publication_id?: string;
@@ -23039,7 +23046,7 @@ export interface components {
                 [key: string]: components["schemas"]["WorkflowValue"];
             };
             /** @enum {string} */
-            kind: "create_draft" | "build_draft" | "approval" | "schedule" | "reply" | "comment_reply" | "private_comment_reply" | "comment_handoff" | "wait" | "condition" | "repeat" | "metrics" | "http_request" | "code" | "ai_text" | "ai_decision" | "ai_router" | "set_fields" | "text" | "parse_json" | "list_filter" | "list_sort" | "list_limit" | "merge" | "date" | "tracking_link" | "create_tracked_link" | "link_report" | "read_feed";
+            kind: "create_draft" | "build_draft" | "approval" | "schedule" | "reply" | "comment_reply" | "private_comment_reply" | "comment_handoff" | "wait" | "condition" | "repeat" | "metrics" | "http_request" | "code" | "ai_text" | "ai_decision" | "ai_router" | "set_fields" | "text" | "parse_json" | "list_filter" | "list_sort" | "list_limit" | "merge" | "date" | "tracking_link" | "create_tracked_link" | "link_report" | "read_feed" | "save_idea";
             /** Format: double */
             minimum_margin?: number;
             /** Format: double */

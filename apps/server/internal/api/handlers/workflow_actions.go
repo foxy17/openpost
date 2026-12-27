@@ -59,6 +59,8 @@ func (a workflowActions) Execute(ctx context.Context, input workflows.EffectRequ
 		output, err = a.metrics(ctx, input)
 	case workflows.KindCreateLink:
 		output, err = a.createLink(ctx, input)
+	case workflows.KindSaveIdea:
+		output, err = a.saveIdea(ctx, input)
 	case workflows.KindLinkReport:
 		output, err = a.linkReport(ctx, input)
 	default:

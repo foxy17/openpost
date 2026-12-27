@@ -104,6 +104,10 @@ Signed Instagram comment receipts may hydrate media not authored in OpenPost thr
 
 Migration 175 adds reply receipts, private-recipient uniqueness, opt-outs and takeover timestamps. Stop comment workflows before downgrading and retain the additive data for recovery.
 
+## Save idea
+
+`save_idea` keeps text on the Ideas page as a video or a note and never creates a post. The title becomes the first line. The text stays out of `draft_text`, the only field that becomes post content. `workflow_ideas.go` writes the item and its receipt in one transaction, so a replay returns the same idea. Previews write nothing. In the editor, Save to moves a step between Create draft and Save idea until a later step uses the post.
+
 ## Repeat
 
 A `repeat` step runs its `then` list again until its check passes, up to `max_rounds` (1 to 5). The check is a comparison or an AI decision and runs after the last step of each round. When rounds run out, the run continues with `passed` set to false, stops, or runs the `else` list first. `repeat.go` owns the settings and scope rules, `repeat_run.go` owns execution, and `repeat.ts` mirrors the scope in the editor.

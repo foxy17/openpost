@@ -338,6 +338,12 @@ func previewOutput(step Step, inputs map[string]any) map[string]any {
 		output["domain"] = "links.example.com"
 		output["slug"] = "preview"
 		output["status"] = "active"
+	case KindSaveIdea:
+		output["id"] = "preview-" + step.ID
+		output["title"] = inputs["title"]
+		output["text"] = inputs["text"]
+		output["type"] = inputs["type"]
+		output["url"] = ""
 	case KindLinkReport:
 		output["clicks"] = float64(25)
 		output["partial"] = false

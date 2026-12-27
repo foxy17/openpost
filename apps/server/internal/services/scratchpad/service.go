@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/openpost/backend/internal/idempotency"
 	"github.com/openpost/backend/internal/services/workspaceaccess"
 	"github.com/openpost/backend/internal/textsearch"
 	"github.com/uptrace/bun"
@@ -33,7 +34,7 @@ func authorize(ctx context.Context, db bun.IDB, actor workspaceaccess.ActorFacts
 
 func items(db bun.IDB, workspaceID string) *bun.SelectQuery {
 	return db.NewSelect().TableExpr("scratchpad_items AS s").Where("s.workspace_id = ?", workspaceID).
-		ColumnExpr("s.id, s.workspace_id, s.text, s.source_url, s.source_author, s.source_excerpt, s.draft_text, s.revision, s.created_at, s.updated_at").
+		ColumnExpr("s.id, s.workspace_id, s.kind, s.text, s.source_url, s.source_author, s.source_excerpt, s.draft_text, s.revision, s.created_at, s.updated_at").
 		ColumnExpr("COALESCE(s.planned_date::text,'') AS planned_date, COALESCE(s.voice_profile_id,'') AS voice_profile_id, COALESCE(s.publication_id,'') AS publication_id").
 		ColumnExpr("(SELECT COALESCE(jsonb_agg(media_id ORDER BY position),'[]') FROM scratchpad_media WHERE item_id=s.id) AS media_ids").
 		ColumnExpr("(SELECT COALESCE(jsonb_agg(reference_id ORDER BY position),'[]') FROM scratchpad_references WHERE item_id=s.id) AS reference_ids")
@@ -92,6 +93,23 @@ func (s *Service) Create(ctx context.Context, actor workspaceaccess.ActorFacts, 
 	return s.save(ctx, actor, uuid.NewString(), in)
 }
 
+// CreateOnce saves one item for a receipt. A replay returns the same item ID.
+func (s *Service) CreateOnce(ctx context.Context, actor workspaceaccess.ActorFacts, receipt idempotency.Request, in ScratchpadInput) (string, error) {
+	id := uuid.NewString()
+	if in.ExpectedRevision != 0 {
+		return "", ErrInvalid
+	}
+	if err := in.validate(id); err != nil {
+		return "", err
+	}
+	return idempotency.Create(ctx, s.db, receipt, in, func(ctx context.Context, tx bun.Tx) (string, error) {
+		if err := authorize(ctx, tx, actor, in.WorkspaceID); err != nil {
+			return "", err
+		}
+		return id, insert(ctx, tx, id, in)
+	})
+}
+
 func (s *Service) Update(ctx context.Context, actor workspaceaccess.ActorFacts, id string, in ScratchpadInput) (ScratchpadItem, error) {
 	if in.ExpectedRevision < 1 || id == "" {
 		return ScratchpadItem{}, ErrInvalid
@@ -135,14 +153,11 @@ func (s *Service) save(ctx context.Context, actor workspaceaccess.ActorFacts, id
 		}
 		var err error
 		if in.ExpectedRevision == 0 {
-			_, err = tx.ExecContext(ctx, `INSERT INTO scratchpad_items
-    (id,workspace_id,text,source_url,source_author,source_excerpt,draft_text,planned_date,voice_profile_id)
-    VALUES (?,?,?,?,?,?,?,NULLIF(?,'')::date,NULLIF(?,''))`,
-				id, in.WorkspaceID, in.Text, in.SourceURL, in.SourceAuthor, in.SourceExcerpt, in.DraftText, in.PlannedDate, in.VoiceProfileID)
+			err = insert(ctx, tx, id, in)
 		} else {
-			_, err = tx.ExecContext(ctx, `UPDATE scratchpad_items SET text=?,source_url=?,source_author=?,source_excerpt=?,
+			_, err = tx.ExecContext(ctx, `UPDATE scratchpad_items SET kind=COALESCE(NULLIF(?,''),kind),text=?,source_url=?,source_author=?,source_excerpt=?,
     draft_text=?,planned_date=NULLIF(?,'')::date,voice_profile_id=NULLIF(?,''),revision=revision+1,updated_at=CURRENT_TIMESTAMP
-    WHERE workspace_id=? AND id=?`, in.Text, in.SourceURL, in.SourceAuthor, in.SourceExcerpt, in.DraftText, in.PlannedDate, in.VoiceProfileID, in.WorkspaceID, id)
+    WHERE workspace_id=? AND id=?`, in.Kind, in.Text, in.SourceURL, in.SourceAuthor, in.SourceExcerpt, in.DraftText, in.PlannedDate, in.VoiceProfileID, in.WorkspaceID, id)
 		}
 		if err != nil {
 			return err
@@ -154,6 +169,14 @@ func (s *Service) save(ctx context.Context, actor workspaceaccess.ActorFacts, id
 		return err
 	})
 	return item, err
+}
+
+func insert(ctx context.Context, tx bun.Tx, id string, in ScratchpadInput) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO scratchpad_items
+    (id,workspace_id,kind,text,source_url,source_author,source_excerpt,draft_text,planned_date,voice_profile_id)
+    VALUES (?,?,COALESCE(NULLIF(?,''),'note'),?,?,?,?,?,NULLIF(?,'')::date,NULLIF(?,''))`,
+		id, in.WorkspaceID, in.Kind, in.Text, in.SourceURL, in.SourceAuthor, in.SourceExcerpt, in.DraftText, in.PlannedDate, in.VoiceProfileID)
+	return err
 }
 
 func replaceSources(ctx context.Context, tx bun.Tx, id string, in ScratchpadInput) error {

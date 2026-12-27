@@ -63,6 +63,8 @@
 	import RouterFields from './router-fields.svelte';
 	import RepeatFields from './repeat-fields.svelte';
 	import RedoFields from './redo-fields.svelte';
+	import SaveTarget from './save-target.svelte';
+	import { canSwitchSave } from './save-idea';
 	import {
 		canKeepResult,
 		canRepeat,
@@ -341,9 +343,16 @@
 	);
 	const canTestNode = $derived(
 		step &&
-			!['create_draft', 'approval', 'schedule', 'reply', 'wait', 'metrics', 'repeat'].includes(
-				step.kind
-			)
+			![
+				'create_draft',
+				'approval',
+				'schedule',
+				'reply',
+				'wait',
+				'metrics',
+				'repeat',
+				'save_idea'
+			].includes(step.kind)
 	);
 	/** Why there is nothing to show yet. */
 	const outputEmpty = $derived.by(() => {
@@ -1324,6 +1333,10 @@
 								rel={item.fix.external ? 'noopener noreferrer' : undefined}>{item.fix.label}</Button
 							>{/snippet}</InlineNotice
 					>{/each}{#key step.id}
+					{#if canSwitchSave(doc.definition.steps, step)}<SaveTarget
+							{step}
+							onchange={editStep}
+						/>{/if}
 					{#if step.kind === 'repeat'}<RepeatFields
 							{step}
 							{references}

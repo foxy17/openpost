@@ -502,18 +502,19 @@ Access: Read.
 
 Access: Full.
 
-| Argument                  | Type                  | Description                                                     |
-| ------------------------- | --------------------- | --------------------------------------------------------------- |
-| `workspace_id` (required) | string                |                                                                 |
-| `draft_text`              | string                | Only this field becomes post content when explicitly handed off |
-| `media_ids`               | one of several shapes |                                                                 |
-| `planned_date`            | string                | Tentative date YYYY-MM-DD or empty. Does not schedule a post.   |
-| `reference_ids`           | one of several shapes |                                                                 |
-| `source_author`           | string                |                                                                 |
-| `source_excerpt`          | string                |                                                                 |
-| `source_url`              | string                | Reference URL, never attached to a post                         |
-| `text`                    | string                | Working note visible only to Workspace editors and admins       |
-| `voice_profile_id`        | string                |                                                                 |
+| Argument                  | Type                  | Description                                                                                             |
+| ------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------- |
+| `workspace_id` (required) | string                |                                                                                                         |
+| `draft_text`              | string                | Only this field becomes post content when explicitly handed off                                         |
+| `kind`                    | string                | A new item is a note unless set. Omit it in an update to keep the current kind. One of `note`, `video`. |
+| `media_ids`               | one of several shapes |                                                                                                         |
+| `planned_date`            | string                | Tentative date YYYY-MM-DD or empty. Does not schedule a post.                                           |
+| `reference_ids`           | one of several shapes |                                                                                                         |
+| `source_author`           | string                |                                                                                                         |
+| `source_excerpt`          | string                |                                                                                                         |
+| `source_url`              | string                | Reference URL, never attached to a post                                                                 |
+| `text`                    | string                | Working note visible only to Workspace editors and admins                                               |
+| `voice_profile_id`        | string                |                                                                                                         |
 
 ### update_scratchpad_item
 
@@ -521,20 +522,21 @@ Access: Full.
 
 Access: Full.
 
-| Argument                       | Type                  | Description                                                     |
-| ------------------------------ | --------------------- | --------------------------------------------------------------- |
-| `expected_revision` (required) | integer               | Required when replacing an existing item                        |
-| `item_id` (required)           | string                |                                                                 |
-| `workspace_id` (required)      | string                |                                                                 |
-| `draft_text`                   | string                | Only this field becomes post content when explicitly handed off |
-| `media_ids`                    | one of several shapes |                                                                 |
-| `planned_date`                 | string                | Tentative date YYYY-MM-DD or empty. Does not schedule a post.   |
-| `reference_ids`                | one of several shapes |                                                                 |
-| `source_author`                | string                |                                                                 |
-| `source_excerpt`               | string                |                                                                 |
-| `source_url`                   | string                | Reference URL, never attached to a post                         |
-| `text`                         | string                | Working note visible only to Workspace editors and admins       |
-| `voice_profile_id`             | string                |                                                                 |
+| Argument                       | Type                  | Description                                                                                             |
+| ------------------------------ | --------------------- | ------------------------------------------------------------------------------------------------------- |
+| `expected_revision` (required) | integer               | Required when replacing an existing item                                                                |
+| `item_id` (required)           | string                |                                                                                                         |
+| `workspace_id` (required)      | string                |                                                                                                         |
+| `draft_text`                   | string                | Only this field becomes post content when explicitly handed off                                         |
+| `kind`                         | string                | A new item is a note unless set. Omit it in an update to keep the current kind. One of `note`, `video`. |
+| `media_ids`                    | one of several shapes |                                                                                                         |
+| `planned_date`                 | string                | Tentative date YYYY-MM-DD or empty. Does not schedule a post.                                           |
+| `reference_ids`                | one of several shapes |                                                                                                         |
+| `source_author`                | string                |                                                                                                         |
+| `source_excerpt`               | string                |                                                                                                         |
+| `source_url`                   | string                | Reference URL, never attached to a post                                                                 |
+| `text`                         | string                | Working note visible only to Workspace editors and admins                                               |
+| `voice_profile_id`             | string                |                                                                                                         |
 
 ### plan_scratchpad
 

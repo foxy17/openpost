@@ -26466,6 +26466,11 @@
 						"minimum": 1,
 						"type": "integer"
 					},
+					"kind": {
+						"description": "A new item is a note unless set. Omit it in an update to keep the current kind.",
+						"enum": ["note", "video"],
+						"type": "string"
+					},
 					"media_ids": {
 						"description": "Reference media, never attached to a post",
 						"items": {
@@ -26532,6 +26537,10 @@
 						"type": "string"
 					},
 					"id": {
+						"type": "string"
+					},
+					"kind": {
+						"enum": ["note", "video"],
 						"type": "string"
 					},
 					"media_ids": {
@@ -34795,7 +34804,8 @@
 							"tracking_link",
 							"create_tracked_link",
 							"link_report",
-							"read_feed"
+							"read_feed",
+							"save_idea"
 						],
 						"type": "string"
 					},

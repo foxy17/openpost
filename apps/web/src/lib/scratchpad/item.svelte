@@ -41,6 +41,8 @@
 	} = $props();
 	const reference = $derived(isInspiration(item));
 	const linked = $derived(item.publication_id);
+	/** A script is opened to read. It only becomes a post when someone writes one. */
+	const video = $derived(item.kind === 'video' && !linked);
 	const host = $derived(
 		item.source_url && URL.canParse(item.source_url)
 			? new URL(item.source_url).hostname.replace(/^www\./, '')
@@ -158,7 +160,7 @@
 				</div>
 				<div class="mt-auto flex min-w-0 items-center gap-1 p-2 ps-4 pt-0">
 					<span class="min-w-0 truncate text-xs text-muted-foreground">
-						{#if day}<button
+						{#if item.kind === 'video'}{m.common_video()} ·&nbsp;{/if}{#if day}<button
 								type="button"
 								class="relative z-1 rounded-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 								aria-label={m.scratchpad_date({ date: day })}
@@ -182,11 +184,16 @@
 						disabled={starting}
 						onclick={() => {
 							if (linked) return;
-							if (reference) open('adapt');
+							if (video) open('note');
+							else if (reference) open('adapt');
 							else write();
 						}}
 					>
-						{linked ? m.common_open_post() : m.scratchpad_start()}
+						{linked
+							? m.common_open_post()
+							: video
+								? m.video_editor_export_open()
+								: m.scratchpad_start()}
 					</Button>
 				</div>
 			</article>

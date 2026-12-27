@@ -69,6 +69,7 @@ export const actions = {
 	tracking_link: action('data', 'link', m.workflows_tracking_link, m.workflows_tracking_link_help),
 	read_feed: action('tools', 'download', m.workflows_read_feed, m.workflows_read_feed_help),
 	create_draft: action('content', 'compose', m.common_create_draft, m.workflows_create_draft_help),
+	save_idea: action('content', 'idea', m.workflows_save_idea, m.workflows_save_idea_help),
 	build_draft: action('ai', 'sparkles', m.workflows_build_draft, m.workflows_build_draft_help),
 	approval: action('flow', 'check', m.workflows_approval, m.workflows_approval_help),
 	schedule: action('content', 'calendar', m.workflows_schedule, m.workflows_schedule_help),
@@ -194,6 +195,11 @@ const defaults = {
 	}),
 	read_feed: () => ({ url: literal('') }),
 	create_draft: draftInputs,
+	save_idea: () => ({
+		title: literal(''),
+		text: reference('source.body'),
+		type: literal('video')
+	}),
 	build_draft: draftInputs,
 	wait: () => ({ minutes: literal(60) }),
 	schedule: () => ({ minutes: literal(60), publication_id: literal(''), revision: literal(1) }),

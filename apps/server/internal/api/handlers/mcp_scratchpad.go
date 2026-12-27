@@ -114,7 +114,7 @@ func (h *MCPHandler) callScratchpadTool(ctx context.Context, userID, name string
 			return nil, mcpErrorFromProblem(scratchpadError(loadErr))
 		}
 		input.ScratchpadInput = scratchpad.ScratchpadInput{
-			Text: item.Text, DraftText: item.DraftText, SourceAuthor: item.SourceAuthor, SourceURL: item.SourceURL, SourceExcerpt: item.SourceExcerpt,
+			Kind: item.Kind, Text: item.Text, DraftText: item.DraftText, SourceAuthor: item.SourceAuthor, SourceURL: item.SourceURL, SourceExcerpt: item.SourceExcerpt,
 			PlannedDate: item.PlannedDate, MediaIDs: item.MediaIDs, ReferenceIDs: item.ReferenceIDs, VoiceProfileID: item.VoiceProfileID,
 		}
 	}

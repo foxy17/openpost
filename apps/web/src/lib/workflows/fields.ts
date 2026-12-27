@@ -86,6 +86,18 @@ export function stepFields(
 	const definitions = {
 		create_draft: () =>
 			inputs?.source_publication_id ? [] : [text, field('title', m.workflows_sample_title())],
+		save_idea: () => [
+			field('type', m.media_type(), {
+				options: [
+					{ value: 'video', label: m.common_video() },
+					{ value: 'note', label: m.workflows_save_idea_note() }
+				]
+			}),
+			field('title', m.workflows_sample_title()),
+			inputText,
+			field('source_url', m.scratchpad_source()),
+			field('planned_date', m.workflows_save_idea_date(), { placeholder: '2027-01-31' })
+		],
 		build_draft: () => [
 			text,
 			field('instructions', m.workflows_instructions(), { multiline: true })
@@ -262,6 +274,7 @@ export function stepFields(
 }
 const outputs = {
 	create_draft: ['id', 'revision', 'text', 'title', 'status'],
+	save_idea: ['id', 'url', 'title', 'text', 'type'],
 	build_draft: ['id', 'revision', 'text', 'title', 'status'],
 	approval: ['publication_id', 'revision', 'text', 'title', 'approved'],
 	metrics: ['likes', 'comments', 'impressions', 'observed_at'],

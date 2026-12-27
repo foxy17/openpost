@@ -25,6 +25,7 @@ it('treats someone else’s words as inspiration until the author writes their o
 	expect(isInspiration(note({ source_url }))).toBe(true);
 	expect(isInspiration(note({ source_url, draft_text: 'My take' }))).toBe(false);
 	expect(isInspiration(note({}))).toBe(false);
+	expect(isInspiration(note({ source_url, kind: 'video' }))).toBe(false);
 });
 
 it('keeps a shared post link out of the author’s text', () => {

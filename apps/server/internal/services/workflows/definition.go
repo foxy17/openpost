@@ -273,12 +273,17 @@ var requiredInputs = map[string][]string{
 	KindDraft: {"text"}, KindBuild: {"text"}, KindApproval: {"publication_id"}, KindSchedule: {"publication_id", "revision", "minutes"},
 	KindHTTP: {"url", "method"}, KindCode: {"code"}, KindAIText: {"text"}, KindAIDecision: {"text", "instructions"}, KindAIRouter: {"text"}, KindFields: {"fields"}, KindText: {"text", "operation"}, KindJSON: {"text"}, KindFilter: {"items", "field", "operator", "right"}, KindSort: {"items", "field"}, KindLimit: {"items", "limit"}, KindMerge: {"first", "second"}, KindDate: {"date", "format"}, KindURL: {"url", "campaign", "source", "medium"}, KindFeed: {"url"},
 	KindPrivateReply: {"engagement_id", "text", "delivery"}, KindCommentHandoff: {"engagement_id"}, KindCommentReply: {"engagement_id", "text", "delivery"}, KindReply: {"rendition_id", "text"}, KindWait: {"minutes"}, KindCondition: {"left", "operator", "right"}, KindMetrics: {"rendition_id"},
-	KindCreateLink: {"destination"}, KindLinkReport: {}, KindRepeat: {},
+	KindCreateLink: {"destination"}, KindLinkReport: {}, KindRepeat: {}, KindSaveIdea: {"text"},
 }
 
 func validateRequiredInputs(step Step) error {
 	if _, repeat := step.Inputs["source_publication_id"]; step.Kind == KindDraft && repeat {
 		return validateRepeatSource(step)
+	}
+	if step.Kind == KindSaveIdea {
+		if kind, set := step.Inputs["type"]; set && kind.Literal != "video" && kind.Literal != "note" {
+			return invalid(step.Name + ": choose video or note")
+		}
 	}
 	return requireInputs(step.Name, step.Inputs, requiredInputs[step.Kind])
 }
@@ -445,8 +450,9 @@ var stepOutputFields = map[string][]string{
 	KindLinkReport:   {"clicks", "partial", "days", "updated_at", "daily.*", "breakdowns.*"},
 	KindSchedule:     {"publication_id", "job_id", "scheduled_at", "status", "renditions.*"},
 	KindPrivateReply: {"engagement_id", "job_id", "status", "text", "channel"}, KindCommentHandoff: {"engagement_id", "status"}, KindCommentReply: {"engagement_id", "job_id", "status", "text", "channel"},
-	KindReply: {"rendition_id", "job_id", "status"},
-	KindWait:  {"until"},
+	KindReply:    {"rendition_id", "job_id", "status"},
+	KindSaveIdea: {"id", "url", "title", "text", "type"},
+	KindWait:     {"until"},
 }
 
 func outputFields(step Step) []string {

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { z } from 'zod';
+	import { resolveAppPath } from '#lib/app-path.ts';
+	import { savedLink } from './save-idea';
 	import type { SocialAccount } from '#lib/api/client.ts';
 	import { untrack } from 'svelte';
 	import { createQuery } from '@tanstack/svelte-query';
@@ -266,19 +268,7 @@
 				{#each run.steps as step (`${step.step_id}#${step.round ?? 0}`)}
 					{@const entry = actions[step.kind as keyof typeof actions]}
 					{@const usage = usageSchema.safeParse(step.output?.usage)}
-					{@const postID =
-						run.mode === 'live'
-							? z
-									.string()
-									.catch('')
-									.parse(
-										step.kind === 'schedule'
-											? step.inputs?.publication_id
-											: step.kind === 'create_draft' || step.kind === 'build_draft'
-												? step.output?.id
-												: undefined
-									)
-							: ''}
+					{@const link = savedLink(step)}
 					<div class="flex gap-3 py-2">
 						<span class="mt-1.5"
 							><NodeIcon
@@ -326,12 +316,14 @@
 									>
 										{describeRunError(step.error).message}
 									</p>{/if}
-								{#if postID}<Button
+								{#if link}<Button
 										class="mt-3"
 										size="sm"
 										variant="outline"
-										href={`/publications/${encodeURIComponent(postID)}`}
-										>{m.workflows_edit()}</Button
+										href={resolveAppPath(link)}
+										>{step.kind === 'save_idea'
+											? m.video_editor_export_open()
+											: m.workflows_edit()}</Button
 									>{/if}
 								{#if run.state === 'failed' && step.state === 'failed'}<Disclosure
 										summary={m.common_details()}>{@render stepValues(step)}</Disclosure
