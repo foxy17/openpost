@@ -287,6 +287,41 @@ func TestRetryAfterAFailedCheckKeepsTheRound(t *testing.T) {
 	require.Equal(t, []string{"fix-1 after 1 rounds, passed true"}, f.drafts)
 }
 
+func TestRetryCannotRepeatACheckThatRanOutOfRounds(t *testing.T) {
+	t.Parallel()
+	f := newRepeatRun(t, passesOnRound(9))
+	failed := f.finish(t, f.start(t, repeatBlock(func(l *Step) { l.Repeat.OnExhausted = RepeatStop }), ModeLive).ID)
+	require.Equal(t, StateFailed, failed.State)
+	_, err := f.service.Retry(t.Context(), f.actor, "ws", failed.ID, RetryFromFailedStep)
+	require.ErrorIs(t, err, ErrInvalid)
+	require.ErrorContains(t, err, "run the workflow again")
+	_, err = f.service.Retry(t.Context(), f.actor, "ws", failed.ID, RetryFromStart)
+	require.NoError(t, err)
+}
+
+func TestRetryAsksTheSameCheckAgain(t *testing.T) {
+	t.Parallel()
+	f := newRepeatRun(t, passesOnRound(9))
+	var asked []string
+	f.service.SetDecisionAI(deciderFunc(func(_ context.Context, request ai.DecisionRequest) (ai.DecisionResult, error) {
+		asked = append(asked, request.Input)
+		if len(asked) == 1 {
+			return ai.DecisionResult{}, errors.New("provider unavailable")
+		}
+		return ai.DecisionResult{Probability: 1}, nil
+	}), "judge")
+	failed := f.finish(t, f.start(t, repeatBlock(func(l *Step) {
+		l.Repeat.Check = RepeatCheckAIDecision
+		l.Inputs = map[string]Value{"text": literal("Last notes: {{loop.feedback}}"), "instructions": literal("Is it ready?"), "feedback": reference("verify.text")}
+	}), ModeLive).ID)
+	require.Equal(t, StateFailed, failed.State)
+	retry, err := f.service.Retry(t.Context(), f.actor, "ws", failed.ID, RetryFromFailedStep)
+	require.NoError(t, err)
+	run := f.finish(t, retry.ID)
+	require.Equal(t, StateSucceeded, run.State, run.Error)
+	require.Equal(t, []string{"Last notes: ", "Last notes: "}, asked)
+}
+
 func TestRepeatRunsOnlyTheBranchItTakesThisRound(t *testing.T) {
 	t.Parallel()
 	f := newRepeatRun(t, passesOnRound(2))

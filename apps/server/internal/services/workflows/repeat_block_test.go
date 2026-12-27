@@ -72,6 +72,14 @@ func TestRepeatRejectsUnsafeOrIncompleteBlocks(t *testing.T) {
 		"draft in a branch": {func(l *Step) {
 			l.Then = append(l.Then, Step{ID: "if", Kind: KindCondition, Name: "If", Inputs: map[string]Value{"left": literal("a"), "operator": literal("equals"), "right": literal("a")}, Then: []Step{{ID: "post", Kind: KindDraft, Name: "Post", Inputs: map[string]Value{"text": literal("hi")}}}})
 		}, "cannot be used inside a Repeat block"},
+		"router inside": {func(l *Step) {
+			l.Then = append(l.Then, Step{ID: "route", Kind: KindAIRouter, Name: "Route"})
+		}, "cannot be used inside a Repeat block"},
+		"redo inside a branch": {func(l *Step) {
+			kept := codeStep("kept", "return {}", nil)
+			kept.RedoWhen = map[string]Value{"left": literal("a"), "operator": literal("equals"), "right": literal("a")}
+			l.Then = append(l.Then, Step{ID: "if", Kind: KindCondition, Name: "If", Inputs: map[string]Value{"left": literal("a"), "operator": literal("equals"), "right": literal("a")}, Then: []Step{kept}})
+		}, "only steps directly inside a Repeat block"},
 		"no first value":    {func(l *Step) { l.Repeat.Start = nil }, "does not exist on that step"},
 		"deleted start":     {func(l *Step) { l.Repeat.Start = map[string]string{"fix": "gone"} }, "choose an earlier step for the first round"},
 		"start of stranger": {func(l *Step) { l.Repeat.Start["gone"] = "write" }, "choose an earlier step for the first round"},

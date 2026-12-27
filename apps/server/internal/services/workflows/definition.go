@@ -34,7 +34,7 @@ func Validate(def Definition, complete bool) error {
 			return invalid("add at least one step")
 		}
 	}
-	validator := definitionValidator{comment: def.Source.Kind == "comment_received", seen: map[string]bool{"source": true}, redo: map[string]bool{}, complete: complete}
+	validator := definitionValidator{comment: def.Source.Kind == "comment_received", seen: map[string]bool{"source": true}, complete: complete}
 	return validator.walk(def.Steps, map[string]bool{"source": true}, 0)
 }
 func validateSource(source Source) error {
@@ -63,9 +63,8 @@ type definitionValidator struct {
 	seen     map[string]bool
 	count    int
 	complete bool
-	// repeating is set inside a Repeat block; redo holds its steps with a rule.
-	repeating bool
-	redo      map[string]bool
+	// bodyDepth is the depth of the surrounding Repeat block's steps, or zero.
+	bodyDepth int
 }
 
 func (v *definitionValidator) walk(steps []Step, available map[string]bool, depth int) error {
@@ -81,7 +80,7 @@ func (v *definitionValidator) walk(steps []Step, available map[string]bool, dept
 			return invalid("each step needs a unique, stable ID")
 		}
 		v.seen[step.ID] = true
-		if err := v.validatePlacement(step); err != nil {
+		if err := v.validatePlacement(step, depth); err != nil {
 			return err
 		}
 		scope, branches := available, step.Branches()

@@ -152,13 +152,21 @@ func (s *Service) checkRound(ctx context.Context, record runRecord, run *Run, st
 		return false, err
 	}
 	active.Inputs = inputs
-	active.Output["feedback"] = textInput(inputs, "feedback")
+	var passed bool
 	if step.Repeat.Check == RepeatCheckComparison {
-		return compare(inputs)
+		passed, err = compare(inputs)
+	} else {
+		decision := forRound(Step{ID: step.ID, Kind: KindAIDecision, Name: step.Name}, currentRound(run.Steps))
+		var output map[string]any
+		output, err = s.externalEffect(ctx, record, decision, inputs)
+		passed = output["matched"] == true
 	}
-	decision := forRound(Step{ID: step.ID, Kind: KindAIDecision, Name: step.Name}, currentRound(run.Steps))
-	output, err := s.externalEffect(ctx, record, decision, inputs)
-	return output["matched"] == true, err
+	if err != nil {
+		return false, err
+	}
+	// Only a finished check moves the feedback on, so a retry asks the same thing.
+	active.Output["feedback"] = textInput(inputs, "feedback")
+	return passed, nil
 }
 
 // repeatStop explains why another round may not start, or returns nothing.
@@ -244,6 +252,13 @@ func reuseStep(run *Run, step Step) (*StepResult, error) {
 	kept := run.Steps[index]
 	kept.Round, kept.Reused, kept.StartedAt, kept.CompletedAt = round, true, now, &now
 	return &kept, nil
+}
+
+// ranOutOfRounds reports a block whose last check finished without passing.
+func ranOutOfRounds(results []StepResult, step Step) bool {
+	return step.Kind == KindRepeat && slices.ContainsFunc(results, func(result StepResult) bool {
+		return result.StepID == step.ID && result.State == StateFailed && result.Output["stopped_by"] != nil
+	})
 }
 
 // resumableResults are the finished results a retry carries over. A block that

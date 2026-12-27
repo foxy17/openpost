@@ -27,9 +27,10 @@ type WorkflowRepeat struct {
 	Start       map[string]string `json:"start,omitempty" doc:"For the first round, the earlier step that stands in for each repeated step's previous result"`
 }
 
-// repeatableKinds can run many times without publishing or saving anything.
+// repeatableKinds can run many times without publishing or saving anything. An
+// AI router is left out because an uncertain choice drops all later steps.
 var repeatableKinds = []string{
-	KindAIText, KindAIDecision, KindAIRouter, KindCondition, KindCode, KindHTTP, KindFeed,
+	KindAIText, KindAIDecision, KindCondition, KindCode, KindHTTP, KindFeed,
 	KindFields, KindText, KindJSON, KindFilter, KindSort, KindLimit, KindMerge, KindDate, KindURL,
 }
 
@@ -68,9 +69,9 @@ func (v *definitionValidator) validateBody(step Step, available map[string]bool,
 	if err := v.addFirstRound(step, available, scope); err != nil {
 		return nil, err
 	}
-	v.repeating = true
-	err := v.walk(step.Then, scope, depth+1)
-	v.repeating = false
+	v.bodyDepth = depth + 1
+	err := v.walk(step.Then, scope, v.bodyDepth)
+	v.bodyDepth = 0
 	return scope, err
 }
 
@@ -124,10 +125,9 @@ func (v *definitionValidator) validateRedo(step Step, scope map[string]bool) err
 	if step.RedoWhen == nil {
 		return nil
 	}
-	if slices.Contains([]string{KindCondition, KindAIDecision, KindAIRouter}, step.Kind) {
+	if slices.Contains([]string{KindCondition, KindAIDecision}, step.Kind) {
 		return invalid(step.Name + ": a step with branches cannot have a redo rule")
 	}
-	v.redo[step.ID] = true
 	if v.complete && requireInputs(step.Name, step.RedoWhen, comparisonInputs) != nil {
 		return invalid(step.Name + ": finish the redo rule")
 	}
@@ -139,11 +139,11 @@ func (v *definitionValidator) validateRedo(step Step, scope map[string]bool) err
 	return nil
 }
 
-func (v *definitionValidator) validatePlacement(step Step) error {
-	if v.repeating && !slices.Contains(repeatableKinds, step.Kind) {
+func (v *definitionValidator) validatePlacement(step Step, depth int) error {
+	if v.bodyDepth > 0 && !slices.Contains(repeatableKinds, step.Kind) {
 		return invalid(step.Name + " cannot be used inside a Repeat block")
 	}
-	if step.RedoWhen != nil && !v.redo[step.ID] {
+	if step.RedoWhen != nil && (v.bodyDepth == 0 || depth != v.bodyDepth) {
 		return invalid(step.Name + ": only steps directly inside a Repeat block can have a redo rule")
 	}
 	return nil

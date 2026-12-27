@@ -34247,6 +34247,35 @@
 				"required": ["expected_revision", "step_id", "data"],
 				"type": "object"
 			},
+			"WorkflowRepeat": {
+				"additionalProperties": false,
+				"properties": {
+					"check": {
+						"enum": ["comparison", "ai_decision"],
+						"type": "string"
+					},
+					"max_rounds": {
+						"format": "int64",
+						"maximum": 5,
+						"minimum": 0,
+						"type": "integer"
+					},
+					"on_exhausted": {
+						"description": "What happens when no round passes: continue with passed set to false, stop the run, or run the else steps",
+						"enum": ["continue", "stop", "steps"],
+						"type": "string"
+					},
+					"start": {
+						"additionalProperties": {
+							"type": "string"
+						},
+						"description": "For the first round, the earlier step that stands in for each repeated step's previous result",
+						"type": "object"
+					}
+				},
+				"required": ["max_rounds", "check", "on_exhausted"],
+				"type": "object"
+			},
 			"WorkflowRevisionInputBody": {
 				"additionalProperties": false,
 				"properties": {
@@ -34748,6 +34777,7 @@
 							"comment_handoff",
 							"wait",
 							"condition",
+							"repeat",
 							"metrics",
 							"http_request",
 							"code",
@@ -34784,6 +34814,16 @@
 					"name": {
 						"maxLength": 100,
 						"type": "string"
+					},
+					"redo_when": {
+						"additionalProperties": {
+							"$ref": "#/components/schemas/WorkflowValue"
+						},
+						"description": "Inside a repeat, the comparison that asks for this step again. Without a match, the last round's result is kept",
+						"type": "object"
+					},
+					"repeat": {
+						"$ref": "#/components/schemas/WorkflowRepeat"
 					},
 					"routes": {
 						"items": {
@@ -34828,6 +34868,15 @@
 						"additionalProperties": {},
 						"type": "object"
 					},
+					"reused": {
+						"description": "The last round's result was kept",
+						"type": "boolean"
+					},
+					"round": {
+						"description": "The round of the surrounding repeat, from 1",
+						"format": "int64",
+						"type": "integer"
+					},
 					"started_at": {
 						"format": "date-time",
 						"type": "string"
@@ -34845,6 +34894,10 @@
 			"WorkflowStepSummary": {
 				"additionalProperties": false,
 				"properties": {
+					"round": {
+						"format": "int64",
+						"type": "integer"
+					},
 					"state": {
 						"type": "string"
 					},
