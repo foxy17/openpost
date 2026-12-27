@@ -7,6 +7,7 @@ export const aiTimeout = (max: number): FieldSpec => ({
 	label: m.workflows_timeout(),
 	numeric: true,
 	authored: true,
+	half: true,
 	min: 1,
 	max,
 	placeholder: '90'
@@ -17,11 +18,13 @@ export const aiTextOptions = (): FieldSpec[] => [
 		key: 'model',
 		label: m.image_ai_model(),
 		authored: true,
+		half: true,
 		placeholder: m.workflows_ai_server_default()
 	},
 	{
 		key: 'reasoning_effort',
 		label: m.workflows_ai_reasoning_effort(),
+		half: true,
 		placeholder: m.common_none(),
 		options: [
 			{ value: 'none', label: m.common_none() },
@@ -36,6 +39,7 @@ export const aiTextOptions = (): FieldSpec[] => [
 		label: m.workflows_ai_output_limit(),
 		numeric: true,
 		authored: true,
+		half: true,
 		min: 1,
 		max: 32768,
 		placeholder: '2048'

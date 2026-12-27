@@ -1,42 +1,48 @@
 import { browser } from '$app/env';
 import { z } from 'zod';
 
-const positionsSchema = z.record(
+const offsetsSchema = z.record(
 	z.string(),
 	z.object({ x: z.number().finite(), y: z.number().finite() })
 );
-export type CanvasPositions = z.infer<typeof positionsSchema>;
+const foldsSchema = z.record(z.string(), z.boolean());
 
-function storageKey(workspaceID: string, workflowID: string): string {
-	return `openpost-workflow-canvas-v1:${JSON.stringify([workspaceID, workflowID])}`;
+/** How far each step was moved from its place in the layout. */
+export type CanvasOffsets = z.infer<typeof offsetsSchema>;
+/** Which blocks and rows of web requests were opened or folded. */
+export type CanvasFolds = z.infer<typeof foldsSchema>;
+
+/** Something about one workflow's canvas that only this browser remembers. */
+function canvasStore<T extends object>(name: string, schema: z.ZodType<T>, empty: T) {
+	const key = (workspaceID: string, workflowID: string) =>
+		`openpost-workflow-${name}:${JSON.stringify([workspaceID, workflowID])}`;
+	return {
+		read(workspaceID: string, workflowID: string): T {
+			if (!browser || !workspaceID || !workflowID) return empty;
+			try {
+				const value = localStorage.getItem(key(workspaceID, workflowID));
+				if (!value) return empty;
+				const parsed = schema.safeParse(JSON.parse(value));
+				return parsed.success ? parsed.data : empty;
+			} catch {
+				return empty;
+			}
+		},
+		write(workspaceID: string, workflowID: string, value: T): boolean {
+			if (!browser || !workspaceID || !workflowID) return false;
+			try {
+				localStorage.setItem(key(workspaceID, workflowID), JSON.stringify(value));
+				return true;
+			} catch {
+				// A blocked browser store must not prevent editing or local undo.
+				return false;
+			}
+		}
+	};
 }
 
-export function readCanvasPositions(workspaceID: string, workflowID: string): CanvasPositions {
-	if (!browser || !workspaceID || !workflowID) return {};
-	try {
-		const value = localStorage.getItem(storageKey(workspaceID, workflowID));
-		if (!value) return {};
-		const parsed = positionsSchema.safeParse(JSON.parse(value));
-		return parsed.success ? parsed.data : {};
-	} catch {
-		return {};
-	}
-}
-
-export function writeCanvasPositions(
-	workspaceID: string,
-	workflowID: string,
-	positions: CanvasPositions
-): boolean {
-	if (!browser || !workspaceID || !workflowID) return false;
-	try {
-		localStorage.setItem(storageKey(workspaceID, workflowID), JSON.stringify(positions));
-		return true;
-	} catch {
-		// A blocked browser store must not prevent editing or local undo.
-		return false;
-	}
-}
+export const canvasOffsets = canvasStore('canvas-v2', offsetsSchema, {});
+export const canvasFolds = canvasStore('folds', foldsSchema, {});
 
 const PANES_KEY = 'openpost-workflow-step-panes';
 const panesSchema = z.object({

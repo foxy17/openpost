@@ -17,6 +17,8 @@ export type FieldSpec = {
 	/** Entered directly; run data must not supply it. */
 	authored?: boolean;
 	placeholder?: string;
+	/** Short enough to share a row. */
+	half?: boolean;
 	options?: { value: string; label: string }[];
 };
 const field = (
@@ -156,12 +158,12 @@ export function stepFields(
 			})
 		],
 		ai_text: () => [
+			...aiTextOptions(),
 			field('instructions', m.workflows_system_message(), { multiline: true }),
 			field('text', m.workflows_user_message(), {
 				...required,
 				multiline: true
-			}),
-			...aiTextOptions()
+			})
 		],
 		ai_router: () => [
 			field('text', m.workflows_input(), { ...required, multiline: true }),

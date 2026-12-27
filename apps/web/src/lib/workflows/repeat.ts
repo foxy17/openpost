@@ -35,6 +35,36 @@ export function canRepeat(step: Step): boolean {
 	return [...stepLocations([step])].every(({ step }) => repeatable.has(step.kind));
 }
 
+/** The place of steps that can go into one new block: next to each other, once, in one list. */
+function wrappable(steps: Step[] | null | undefined, ids: readonly string[]) {
+	const places = ids.flatMap((id) => locateStep(steps ?? [], id) ?? []);
+	const { siblings } = places[0] ?? {};
+	if (!siblings || places.length !== ids.length) return undefined;
+	const first = Math.min(...places.map((place) => place.index));
+	const run = siblings.slice(first, first + ids.length);
+	const fits =
+		run.length === ids.length &&
+		run.every((step) => ids.includes(step.id) && canRepeat(step)) &&
+		!enclosingRepeat(steps, run[0].id);
+	return fits ? { siblings, first, run } : undefined;
+}
+
+export function canWrap(steps: Step[] | null | undefined, ids: readonly string[]): boolean {
+	return wrappable(steps, ids) !== undefined;
+}
+
+/** Puts the steps into a block in their place. What later steps read from them stays valid. */
+export function wrapInRepeat(
+	steps: Step[] | null | undefined,
+	ids: readonly string[],
+	block: Step
+): boolean {
+	const place = wrappable(steps, ids);
+	if (!place) return false;
+	place.siblings.splice(place.first, place.run.length, { ...block, then: place.run });
+	return true;
+}
+
 export function canRepeatKind(kind: Step['kind']): boolean {
 	return repeatable.has(kind);
 }

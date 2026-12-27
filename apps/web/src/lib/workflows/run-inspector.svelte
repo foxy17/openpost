@@ -53,10 +53,13 @@
 		runID,
 		accounts,
 		linked = false,
+		brief = false,
 		onrun
 	}: {
 		workspaceID: string;
 		runID: string;
+		/** Beside a canvas that shows the steps already, only the failed one is repeated. */
+		brief?: boolean;
 		accounts: SocialAccount[];
 		/** Links the title to the workflow, where the run is shown away from it. */
 		linked?: boolean;
@@ -118,7 +121,11 @@
 	const retryable = $derived(Boolean(run && canRetryRun(run, workspaceCtx.currentWorkspace?.role)));
 	// A stopped run leaves the steps after it untouched. Say so instead of ending the list early.
 	const unreached = $derived.by(() => {
-		if (!run || !['failed', 'awaiting_approval', 'waiting', 'cancelled'].includes(run.state))
+		if (
+			!run ||
+			brief ||
+			!['failed', 'awaiting_approval', 'waiting', 'cancelled'].includes(run.state)
+		)
 			return [];
 		const last = run.steps?.at(-1);
 		const here = last && locateStep(run.definition.steps, last.step_id);
@@ -130,6 +137,7 @@
 	const corrected = $derived(correction.run === run?.id ? correction.text : (startedWith ?? ''));
 	const problem = $derived(correction.run === run?.id ? correction.problem : '');
 	const failedStep = $derived(run?.steps?.find((step) => step.state === 'failed'));
+	const listed = $derived((run?.steps ?? []).filter((step) => !brief || step === failedStep));
 	const runError = $derived.by(() => {
 		if (!run?.error) return undefined;
 		if (startedWith !== undefined) return { message: jsonProblem(startedWith) };
@@ -259,7 +267,7 @@
 				tone="info"
 				message={m.workflows_run_preview_notice()}
 			/>{/if}
-		{#if run.state === 'cancelled' && run.steps?.length}<InlineNotice
+		{#if run.state === 'cancelled' && listed.length}<InlineNotice
 				tone="info"
 				message={m.workflows_cancelled_history_notice()}
 			/>{/if}
@@ -282,8 +290,8 @@
 				<RunApproval {workspaceID} {run} {publicationID} {accounts} />
 			</div>
 		{/if}
-		{#if run.steps?.length}<div class="divide-y border-y">
-				{#each run.steps as step (`${step.step_id}#${step.round ?? 0}`)}
+		{#if listed.length}<div class="divide-y border-y">
+				{#each listed as step (`${step.step_id}#${step.round ?? 0}`)}
 					{@const entry = actions[step.kind as keyof typeof actions]}
 					{@const usage = stepUsage(run, step)}
 					{@const link = savedLink(step)}
@@ -359,7 +367,7 @@
 					</div>
 				{/each}
 			</div>
-		{:else}<p class="text-sm text-muted-foreground">
+		{:else if !run.steps?.length}<p class="text-sm text-muted-foreground">
 				{run.state === 'queued' ? m.workflows_queued_help() : m.workflows_no_step_data()}
 			</p>{/if}
 	{/if}

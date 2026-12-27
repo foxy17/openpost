@@ -3,7 +3,15 @@ import type { Definition, Step } from './api';
 import { availableReferences, newStep } from './catalog';
 import { workflowGraph } from './graph';
 import { duplicateStep } from './operations';
-import { enclosingRepeat, redoReferences, roundData, tidyRepeats } from './repeat';
+import {
+	canWrap,
+	enclosingRepeat,
+	newRepeat,
+	redoReferences,
+	roundData,
+	tidyRepeats,
+	wrapInRepeat
+} from './repeat';
 import { workflowReadiness } from './readiness';
 import { workflowIssues } from './validation';
 
@@ -237,5 +245,47 @@ describe('repeat canvas', () => {
 		expect(workflowGraph(definition(), run).nodes.find((node) => node.id === 'fix')?.state).toBe(
 			'failed'
 		);
+	});
+});
+
+describe('wrapping steps in a block', () => {
+	const steps = (): Step[] => [
+		{ id: 'write', kind: 'ai_text', name: 'Write', inputs: {} },
+		{ id: 'fix', kind: 'ai_text', name: 'Fix', inputs: {} },
+		{ id: 'verify', kind: 'ai_text', name: 'Verify', inputs: {} },
+		{ id: 'save', kind: 'create_draft', name: 'Save', inputs: {} }
+	];
+	const block = (): Step => ({
+		id: 'loop',
+		kind: 'repeat',
+		name: 'Repeat',
+		inputs: {},
+		repeat: newRepeat()
+	});
+
+	it('puts neighbours in authored order, whatever the order they were picked in', () => {
+		const list = steps();
+		expect(wrapInRepeat(list, ['verify', 'fix'], block())).toBe(true);
+		expect(list.map((step) => step.id)).toEqual(['write', 'loop', 'save']);
+		expect(list[1].then?.map((step) => step.id)).toEqual(['fix', 'verify']);
+	});
+
+	it.each([
+		{ why: 'nothing picked', ids: [] },
+		{ why: 'a gap', ids: ['write', 'verify'] },
+		{ why: 'a step that must run once', ids: ['verify', 'save'] },
+		{ why: 'the trigger', ids: ['source', 'write'] }
+	])('refuses $why', ({ ids }) => {
+		const list = steps();
+		expect(canWrap(list, ids)).toBe(false);
+		expect(wrapInRepeat(list, ids, block())).toBe(false);
+		expect(list).toEqual(steps());
+	});
+
+	it('refuses steps that already repeat', () => {
+		const list = steps();
+		wrapInRepeat(list, ['fix', 'verify'], block());
+		expect(canWrap(list, ['fix'])).toBe(false);
+		expect(canWrap(list, ['write', 'loop'])).toBe(false);
 	});
 });

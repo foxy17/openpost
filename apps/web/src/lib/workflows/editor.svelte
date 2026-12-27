@@ -6,6 +6,7 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { createQuery } from '@tanstack/svelte-query';
 	import {
+		addAICalls,
 		workflowRunQueryOptions,
 		workflowRunSummariesQueryOptions
 	} from '@openpost/query-catalog';
@@ -18,11 +19,13 @@
 		pauseWorkflow,
 		stopWorkflowReplies,
 		startRun,
+		retryRun,
 		testNode,
 		sampleSource,
 		type Workflow,
 		type Definition,
 		type Step,
+		type Value,
 		type Connection,
 		type WorkflowData,
 		type Run
@@ -33,7 +36,6 @@
 		exampleSource,
 		findStep,
 		newStep,
-		runModeLabel,
 		runStateLabel,
 		sourceLabel,
 		sources,
@@ -44,17 +46,31 @@
 	import { recipeSteps } from './recipes';
 	import SourceFields from './source-fields.svelte';
 	import StepFields from './step-fields.svelte';
+	import RunHistory from './run-history.svelte';
 	import RunInspector from './run-inspector.svelte';
+	import RunMark from './run-mark.svelte';
+	import SelectionPanel from './selection-panel.svelte';
+	import SidePanel from './side-panel.svelte';
+	import StepFacts from './step-facts.svelte';
 	import NodePicker from './node-picker.svelte';
 	import DataView, { type DataGroup } from './data-view.svelte';
 	import StepWorkspace, { type StepPane } from './step-workspace.svelte';
 	import TestData from './test-data.svelte';
-	import { formatDuration, formatStepTime } from './run-facts';
+	import { columnsFor } from './canvas-viewport';
+	import { costAmount } from './ai-cost';
+	import {
+		canRetryRun,
+		formatDuration,
+		formatStepTime,
+		runDuration,
+		runFinished
+	} from './run-facts';
+	import { stepLocations } from './operations';
+	import { recordedRound, runView } from './run-view';
 	import { lastSource, readLastRuns } from './last-results';
 	import { provideVariableFields, VariableFields } from './variable-fields.svelte.ts';
 	import { referenceParts, referenceTokens } from './reference-path';
 	import BuildInspection from './build-inspection.svelte';
-	import GraphPreview from './graph-preview.svelte';
 	import { workflowIssues } from './validation';
 	import { workflowReadiness, describeRunError } from './readiness';
 	import BuildTestPreview from './build-test-preview.svelte';
@@ -68,10 +84,12 @@
 	import {
 		canKeepResult,
 		canRepeat,
+		canWrap,
 		enclosingRepeat,
 		redoReferences,
 		roundData,
-		tidyRepeats
+		tidyRepeats,
+		wrapInRepeat
 	} from './repeat';
 	import RouterResult from './router-result.svelte';
 	import { stepFields } from './fields';
@@ -88,9 +106,8 @@
 	import { Switch } from '@openpost/ui/components/switch';
 	import { ProtectedIcon, ThemeIcon } from '@openpost/ui/themes/icons/index';
 	import { m } from '#lib/paraglide/messages.js';
-	import { readCanvasPositions, writeCanvasPositions, type CanvasPositions } from './view-storage';
+	import { canvasFolds, canvasOffsets, type CanvasFolds, type CanvasOffsets } from './view-storage';
 	import { DraftSaveSession } from './draft-save-session.svelte.ts';
-	import { formatDateTime } from '#lib/relative-time.ts';
 	let {
 		initial,
 		accounts,
@@ -133,18 +150,34 @@
 	let pane = $state<StepPane>('settings');
 	let selectedID = $state('source'),
 		panel = $state<'configure' | 'runs'>(untrack(() => (startInRuns ? 'runs' : 'configure')));
+	/** The runs open on the newest one, until someone chooses. */
+	let following = $state(true);
 	/** The earlier step an error asks to test first. */
 	let untested = $state('');
 	let error = $state(''),
 		busy = $state(false);
-	let positions = $state.raw<CanvasPositions>(
-		untrack(() => readCanvasPositions(initial.workspace_id, initial.id))
+	let offsets = $state.raw<CanvasOffsets>(
+		untrack(() => canvasOffsets.read(initial.workspace_id, initial.id))
+	);
+	let folds = $state.raw<CanvasFolds>(
+		untrack(() => canvasFolds.read(initial.workspace_id, initial.id))
 	);
 	let layoutStored = $state(true);
 	$effect(() => {
 		if (workspaceCtx.currentWorkspace?.id !== initial.workspace_id) return;
-		layoutStored = writeCanvasPositions(initial.workspace_id, record.id, positions);
+		layoutStored = canvasOffsets.write(initial.workspace_id, record.id, offsets);
+		canvasFolds.write(initial.workspace_id, record.id, folds);
 	});
+	/** Settings fill the screen instead of sitting beside the canvas. */
+	let expanded = $state(false);
+	/** Steps selected together, and whether a plain click adds to them. */
+	let picked = $state.raw<string[]>([]);
+	let picking = $state(false);
+	/** The whole run beside its canvas. */
+	let overview = $state(false);
+	/** The round someone chose to look at in each block. */
+	let chosenRounds = $state.raw<Record<string, number>>({});
+	let mainWidth = $state(0);
 	let history = $state.raw<string[]>([]),
 		future = $state.raw<string[]>([]);
 	const sourceKind = $derived(doc.definition.source.kind);
@@ -160,6 +193,7 @@
 	let runContexts = $state.raw<Record<string, { definition: Definition; data: WorkflowData }>>({});
 	/** Values and settings are never side by side to drag between here. */
 	const tapping = new MediaQuery('(max-width: 639px), (pointer: coarse)');
+	const phone = new MediaQuery('(max-width: 639px)');
 	const variables = new VariableFields();
 	variables.reveal = () => (pane = 'settings');
 	provideVariableFields(variables);
@@ -181,7 +215,11 @@
 					? m.workflows_no_runs_schedule_help({ minutes: scheduledInterval })
 					: m.workflows_no_runs_active_help()
 	);
+	/** The same in both tabs, and unchanged when a panel opens, so steps keep their place. */
+	const columns = $derived(columnsFor(mainWidth || innerWidth));
 	const step = $derived(findStep(doc.definition.steps, selectedID));
+	const pickedSteps = $derived(picked.flatMap((id) => findStep(doc.definition.steps, id) ?? []));
+	const wrappable = $derived(canWrap(doc.definition.steps, picked));
 	const runQuery = createQuery(() => ({
 		...workflowRunQueryOptions(workflowQueryAPI, initial.workspace_id, selectedRun),
 		refetchInterval: (query) =>
@@ -200,6 +238,9 @@
 		panel === 'runs' && inspectedRun ? inspectedRun.definition : doc.definition
 	);
 	const inspectedStep = $derived(findStep(inspectedDefinition.steps, selectedID));
+	const shownRun = $derived(
+		runView(inspectedDefinition, panel === 'runs' ? inspectedRun : undefined, chosenRounds)
+	);
 	const inspectorTitle = $derived(
 		selectedID === 'source'
 			? sourceLabel(inspectedDefinition.source.kind)
@@ -231,7 +272,7 @@
 	});
 	const shownResult = $derived.by((): StepResult | undefined => {
 		if (panel !== 'runs') return results[selectedID];
-		const result = inspectedRun?.steps?.findLast((item) => item.step_id === selectedID);
+		const result = shownRun.results.get(selectedID);
 		return inspectedRun && result && { run: inspectedRun, result };
 	});
 	const selectedResult = $derived(shownResult?.result);
@@ -264,14 +305,19 @@
 		const data: WorkflowData = {
 			source: panel === 'runs' ? (inspectedRun?.source ?? parsedSample.value) : parsedSample.value
 		};
+		const inside = new Set([...stepLocations(repeat?.then)].map(({ step }) => step.id));
+		// Steps after a block always received its last round, whichever one is on screen.
+		const last = runView(inspectedDefinition, inspectedRun, {}).results;
 		for (const id of upstream) {
 			const earlier =
-				panel === 'runs'
-					? inspectedRun?.steps?.findLast((item) => item.step_id === id)
-					: results[id]?.result;
+				panel === 'runs' ? (inside.has(id) ? shownRun.results : last).get(id) : results[id]?.result;
 			if (earlier?.state === 'succeeded') data[id] = earlier.output;
 		}
-		if (repeat && panel !== 'runs') data[repeat.id] = roundData(repeat, data);
+		if (repeat)
+			data[repeat.id] =
+				panel === 'runs' && inspectedRun
+					? recordedRound(repeat, inspectedRun, shownRun.shown[repeat.id], data)
+					: roundData(repeat, data);
 		return data;
 	});
 	/** The step was just run and its result is on the way. */
@@ -458,13 +504,87 @@
 		...workflowRunSummariesQueryOptions(workflowQueryAPI, initial.workspace_id, initial.id),
 		enabled: Boolean(initial.workspace_id && panel === 'runs')
 	}));
+	const latestRun = $derived(runsQuery.data?.[0]?.id);
+	$effect(() => {
+		// A list that is being refreshed may miss the newest run.
+		if (panel !== 'runs' || !following || inspector || !latestRun || runsQuery.isFetching) return;
+		if (latestRun !== selectedRun) openRun(latestRun);
+	});
+	function openRuns() {
+		panel = 'runs';
+		following = true;
+		openRun('');
+		void runsQuery.refetch({ cancelRefetch: false });
+	}
+	const retryable = $derived(
+		inspectedRun?.state === 'failed' &&
+			canRetryRun(inspectedRun, workspaceCtx.currentWorkspace?.role)
+	);
+	// A run that stopped or waits for someone says why without being asked.
+	const needsAttention = $derived(
+		inspectedRun && ['failed', 'awaiting_approval'].includes(inspectedRun.state)
+			? inspectedRun.id
+			: ''
+	);
+	$effect(() => {
+		if (panel !== 'runs' || !needsAttention) return;
+		if (!phone.current) overview = true;
+		void tick().then(() => canvas?.reveal(untrack(() => inspectedRun?.current_step_id) ?? ''));
+	});
+	const runSummary = $derived(
+		inspectedRun
+			? [
+					runStateLabel(inspectedRun.state),
+					runFinished(inspectedRun.state) ? runDuration(inspectedRun) : '',
+					costAmount(inspectedRun.ai_calls ? addAICalls(inspectedRun.ai_calls) : undefined)
+				]
+					.filter(Boolean)
+					.join(' · ')
+			: ''
+	);
+	function openEditor() {
+		panel = 'configure';
+		// A test that was started before looking at the runs shows its result now.
+		if (awaited) selectedRun = awaited.run;
+		if (!step) selectedID = 'source';
+	}
+	/** Someone wants this run, so the view stays on it. */
+	function showRun(id: string) {
+		following = false;
+		openRun(id);
+	}
+	function openRun(id: string) {
+		selectedRun = id;
+		chosenRounds = {};
+		inspector = false;
+		overview = false;
+	}
+	async function retryFrom(run: Run) {
+		busy = true;
+		error = '';
+		try {
+			showRun((await retryRun(initial.workspace_id, run, 'failed_step')).id);
+			void runsQuery.refetch();
+		} catch (cause) {
+			error =
+				cause instanceof Error
+					? describeRunError(cause.message).message
+					: m.workflows_operation_failed();
+		} finally {
+			busy = false;
+		}
+	}
+	const retryStep = $derived(
+		retryable && !busy && inspectedRun ? () => void retryFrom(inspectedRun) : undefined
+	);
 	function snapshot() {
-		return JSON.stringify({ doc, positions, selectedID });
+		return JSON.stringify({ doc, offsets, selectedID });
 	}
 	function restore(value: string) {
 		const restored = JSON.parse(value);
 		doc = restored.doc;
-		positions = restored.positions;
+		offsets = restored.offsets;
+		picked = picked.filter((id) => findStep(doc.definition.steps, id));
 		selectedID = restored.selectedID;
 		if (selectedID !== 'source' && !findStep(doc.definition.steps, selectedID)) {
 			selectedID = 'source';
@@ -485,24 +605,24 @@
 		remember(previous);
 		doc = next;
 	}
-	function moveNodes(next: typeof positions) {
+	function moveNodes(next: CanvasOffsets) {
 		if (
 			!canAdmin ||
 			workspaceCtx.currentWorkspace?.id !== initial.workspace_id ||
-			JSON.stringify(next) === JSON.stringify(positions)
+			JSON.stringify(next) === JSON.stringify(offsets)
 		)
 			return;
 		remember(snapshot());
-		positions = next;
+		offsets = next;
 	}
 	function undo() {
-		if (!canAdmin || !history.length) return;
+		if (!canAdmin || panel === 'runs' || !history.length) return;
 		future = [...future, snapshot()];
 		restore(history.at(-1)!);
 		history = history.slice(0, -1);
 	}
 	function redo() {
-		if (!canAdmin || !future.length) return;
+		if (!canAdmin || panel === 'runs' || !future.length) return;
 		history = [...history, snapshot()];
 		restore(future.at(-1)!);
 		future = future.slice(0, -1);
@@ -515,6 +635,11 @@
 			'[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
 		);
 		if (overlay && !overlay.hasAttribute('data-workflow-inspector')) return;
+		if (event.key === 'Escape' && !overlay) {
+			if (picked.length || picking) stopPicking();
+			else if (inspector) inspector = false;
+			return;
+		}
 		if (!(event.metaKey || event.ctrlKey)) return;
 		const key = event.key.toLowerCase();
 		if (key === 's') {
@@ -541,7 +666,32 @@
 			if (target) edit(target);
 		});
 	}
+	/** Selecting several steps takes the place of one step's settings. */
+	function pick(ids: string[]) {
+		if (!canAdmin) return;
+		picked = ids;
+		inspector = false;
+		picker = false;
+	}
+	function stopPicking() {
+		picked = [];
+		picking = false;
+	}
+	function changePicked(ids: string[], key: string, value: Value) {
+		change((next) => {
+			for (const id of ids) {
+				const target = findStep(next.definition.steps, id);
+				if (target) target.inputs = { ...target.inputs, [key]: value };
+			}
+		});
+	}
+	function wrapPicked() {
+		const block = newStep('repeat');
+		change((next) => void wrapInRepeat(next.definition.steps, picked, block));
+		openStep(block.id);
+	}
 	function openStep(id: string, start: typeof landing = 'step') {
+		stopPicking();
 		selectedID = id;
 		landing = start;
 		pane = start === 'sample' || panel === 'runs' ? 'output' : 'settings';
@@ -571,7 +721,7 @@
 	function moveTo(id: string) {
 		selectedID = id;
 		error = '';
-		if (panel !== 'runs') canvas?.reveal(id);
+		canvas?.reveal(id);
 	}
 	function nodeElement() {
 		return document.querySelector<HTMLElement>(
@@ -593,6 +743,7 @@
 		);
 	}
 	function openPicker(id: string, port: Port) {
+		stopPicking();
 		selectedID = id;
 		addPort = port;
 		picker = true;
@@ -609,7 +760,10 @@
 				const parent = locateStep(next.definition.steps, selectedID);
 				if (!parent) return;
 				if (addPort === 'after') parent.siblings.splice(parent.index + 1, 0, ...steps);
-				else branchSteps(parent.step, addPort).push(...steps);
+				// A path starts at its button. A block's button adds to the end of its round.
+				else if (parent.step.kind === 'repeat' && addPort === 'then')
+					branchSteps(parent.step, addPort).push(...steps);
+				else branchSteps(parent.step, addPort).unshift(...steps);
 			}
 			if (kind !== 'approval' && kind !== 'schedule') return;
 			const available = availableReferences(next.definition.steps, added.id);
@@ -623,13 +777,14 @@
 			}
 		});
 		panel = 'configure';
-		openStep(added.id, 'field');
+		if (findStep(doc.definition.steps, added.id)) openStep(added.id, 'field');
 	}
 	function remove(id: string) {
 		change((next) => {
 			const target = locateStep(next.definition.steps, id);
 			if (target) target.siblings.splice(target.index, 1);
 		});
+		stopPicking();
 		selectedID = 'source';
 		inspector = false;
 	}
@@ -641,6 +796,7 @@
 			target.siblings.splice(target.index + 1, 0, copied);
 			selectedID = copied.id;
 		});
+		stopPicking();
 	}
 	function connect(source: string, target: string, port: Port) {
 		if (target === 'source' || connectionWouldLoop(doc.definition, source, target)) return;
@@ -762,15 +918,18 @@
 		sampleRejected = false;
 		busy = true;
 		error = '';
+		// Another step can be opened while this one is saved and tested.
+		const tested = step.id;
+		const data = inputData;
+		const definition = structuredClone($state.snapshot(doc.definition));
 		try {
 			await save();
-			const data = inputData;
-			const definition = structuredClone($state.snapshot(doc.definition));
-			const run = await testNode(initial.workspace_id, initial.id, record.revision, step.id, data);
+			const run = await testNode(initial.workspace_id, initial.id, record.revision, tested, data);
 			runContexts = { ...runContexts, [run.id]: { definition, data } };
+			awaited = { run: run.id, step: tested };
+			if (panel === 'runs') return;
 			selectedRun = run.id;
-			awaited = { run: run.id, step: step.id };
-			pane = 'output';
+			if (selectedID === tested) pane = 'output';
 		} catch (cause) {
 			error = cause instanceof Error ? cause.message : m.workflows_operation_failed();
 		} finally {
@@ -840,7 +999,7 @@
 					pane = 'output';
 					return;
 				}
-				inspector = false;
+				showRun(run.id);
 				panel = 'runs';
 			}
 		} catch (cause) {
@@ -936,8 +1095,10 @@
 				<Tabs.Root
 					value={panel === 'runs' ? 'runs' : 'editor'}
 					onValueChange={(next) => {
-						panel = next === 'runs' ? 'runs' : 'configure';
 						inspector = false;
+						stopPicking();
+						if (next === 'runs') openRuns();
+						else openEditor();
 					}}
 				>
 					<Tabs.List>
@@ -945,8 +1106,8 @@
 						<Tabs.Trigger value="runs">{m.workflows_runs()}</Tabs.Trigger>
 					</Tabs.List>
 				</Tabs.Root>
-				{@render historyButton(m.common_undo(), !history.length, undo, 'undo')}
-				{@render historyButton(m.common_redo(), !future.length, redo, 'redo')}
+				{@render historyButton(m.common_undo(), panel === 'runs' || !history.length, undo, 'undo')}
+				{@render historyButton(m.common_redo(), panel === 'runs' || !future.length, redo, 'redo')}
 			</div>
 			<div class="flex flex-wrap items-center gap-2">
 				{#if sourceKind === 'comment_received' || record.has_comment_replies}
@@ -993,15 +1154,11 @@
 			<InlineNotice tone="error" message={record.source_error} />
 		</div>{/if}
 	{#if error && !inspector}{@render errorNotice()}{/if}
-	<main class="relative min-h-0 flex-1">
-		<div class="contents" inert={inspector}>
+	<main class="relative flex min-h-0 flex-1" bind:clientWidth={mainWidth}>
+		<div class="flex min-h-0 min-w-0 flex-1" inert={inspector && (expanded || phone.current)}>
 			{#if panel === 'runs'}
-				<div class="grid h-full min-h-0 grid-cols-1 md:grid-cols-[280px_minmax(0,1fr)]">
-					<aside
-						class="min-h-0 overflow-auto border-e bg-card p-3 {selectedRun
-							? 'hidden md:block'
-							: ''}"
-					>
+				<div class="flex min-w-0 flex-1 flex-col md:flex-row">
+					<aside class="min-h-0 shrink-0 md:w-60 md:overflow-y-auto md:border-e md:bg-card md:p-2">
 						<h2 class="sr-only">{m.workflows_runs()}</h2>
 						{#if runsQuery.error}<InlineNotice
 								tone="error"
@@ -1016,141 +1173,178 @@
 								items={3}
 								label={m.common_loading()}
 							/>{/if}
-						{#each runsQuery.data ?? [] as run}<button
-								type="button"
-								class="mb-2 w-full rounded-lg border p-3 text-start hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring {selectedRun ===
-								run.id
-									? 'border-ring'
-									: ''}"
-								onclick={() => (selectedRun = run.id)}
-							>
-								<GraphPreview definition={run.definition} {run} /><span
-									class="mt-2 block text-sm font-medium">{runStateLabel(run.state)}</span
-								><span class="mt-1 flex flex-wrap gap-x-1 text-xs text-muted-foreground">
-									<span>{runModeLabel(run.mode)}</span>
-									<span>·</span>
-									<span>{m.workflows_run_revision({ revision: run.workflow_revision })}</span>
-								</span><span class="block text-xs text-muted-foreground"
-									>{formatDateTime(run.created_at)}</span
-								>{#if run.state === 'failed' && run.error}<span
-										class="mt-1 line-clamp-2 block text-xs text-destructive"
-										>{describeRunError(run.error).message}</span
-									>{/if}</button
-							>{/each}{#if !runsQuery.data?.length && runsQuery.isSuccess}<p
-								class="text-sm leading-6 text-muted-foreground"
+						{#if runsQuery.data?.length}<RunHistory
+								runs={runsQuery.data}
+								selected={selectedRun}
+								onselect={showRun}
+							/>{:else if runsQuery.isSuccess}<p
+								class="p-3 text-sm leading-6 text-muted-foreground"
 							>
 								{noRunsHelp}
 							</p>{/if}
 					</aside>
-					<div class="min-h-0 overflow-auto p-4">
-						{#if selectedRun}
-							<Button variant="ghost" size="sm" onclick={() => (selectedRun = '')}
-								>{m.workflows_runs()}</Button
-							>
-
-							<div class="h-60 overflow-hidden rounded-lg border" hidden={!inspectedRun}>
-								<!-- Keep the immutable run alive while its canvas is torn down after query selection changes. -->
-								{#each inspectedRun ? [inspectedRun] : [] as run (run.id)}<Canvas
-										definition={run.definition}
-										{selectedID}
-										{run}
-										readonly
-										onselect={openStep}
-									/>{/each}
-							</div>
-							<div class="mt-4">
-								<RunInspector
-									workspaceID={initial.workspace_id}
-									runID={selectedRun}
-									{accounts}
-									onrun={(id) => (selectedRun = id)}
-								/>
-							</div>{/if}
+					<div class="relative min-h-0 min-w-0 flex-1">
+						<!-- Keep the immutable run alive while its canvas is torn down after query selection changes. -->
+						{#each inspectedRun ? [inspectedRun] : [] as run (run.id)}<Canvas
+								bind:this={canvas}
+								definition={run.definition}
+								{columns}
+								{folds}
+								onfold={(id, folded) => (folds = { ...folds, [id]: folded })}
+								rounds={chosenRounds}
+								onround={(id, round) => (chosenRounds = { ...chosenRounds, [id]: round })}
+								selectedID={inspector ? selectedID : ''}
+								{run}
+								readonly
+								onselect={openStep}
+								onretry={retryStep}
+							/>{:else}{#if runQuery.error}<div class="p-3">
+									<InlineNotice
+										tone="error"
+										message={readQueryErrorMessage(runQuery.error) || m.workflows_load_failed()}
+										>{#snippet actions()}<Button
+												variant="outline"
+												size="sm"
+												onclick={() => runQuery.refetch()}>{m.common_retry()}</Button
+											>{/snippet}</InlineNotice
+									>
+								</div>{:else if selectedRun || latestRun}<PageLoading
+									layout="list"
+									items={3}
+									label={m.common_loading()}
+								/>{/if}{/each}
+						{#if inspectedRun}<Button
+								class="absolute start-3 top-3"
+								variant="outline"
+								size="sm"
+								aria-expanded={overview && !inspector}
+								onclick={() => {
+									overview = inspector || !overview;
+									inspector = false;
+								}}><RunMark state={inspectedRun.state} />{runSummary}</Button
+							>{/if}
 					</div>
 				</div>
-			{:else}
-				<Canvas
-					bind:this={canvas}
-					{positions}
-					onlayout={moveNodes}
-					onduplicate={duplicate}
-					onremove={remove}
-					definition={doc.definition}
-					issues={canvasIssues}
-					{selectedID}
-					run={inspectedRun}
-					onselection={(id) => (selectedID = id)}
-					readonly={!canAdmin}
-					onselect={configure}
-					onadd={openPicker}
-					onconnect={connect}
-				/>
-				<div
-					class="absolute start-3 top-3 flex max-w-[calc(100%-76px)] flex-wrap items-center gap-2"
-				>
-					<Button variant="outline" size="sm" onclick={() => canvas?.organize()}>
-						<ThemeIcon role="layout" class="size-4" />{m.workflows_organize()}
-					</Button>
-
-					{#if Object.keys(positions).length}
-						<span
-							class="max-w-sm rounded bg-background/90 px-2 py-1 text-xs text-muted-foreground"
-							role="status"
-							>{layoutStored
-								? m.version_saved_in_browser()
-								: m.workflows_layout_session_only()}</span
-						>{/if}
-					{#if canvasIssues.length}<Button
-							variant="outline"
-							size="sm"
-							class="text-destructive"
-							onclick={() => configure(canvasIssues[0].node)}
-							><ProtectedIcon icon="warning" class="size-4" />{m.common_needs_attention()} · {canvasIssues.length}</Button
-						>{/if}
-				</div>
-				<Tip label={adminOnlyReason}>
-					{#snippet trigger(tipProps)}
-						<!-- A disabled button gets no pointer events, so the wrapper carries its tooltip. -->
-						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-						<span {...tipProps} tabindex={!canAdmin ? 0 : undefined} class="inline-flex">
-							<Button
-								class="absolute end-3 top-3"
+			{:else}<div class="relative min-w-0 flex-1">
+					<Canvas
+						bind:this={canvas}
+						{columns}
+						{offsets}
+						{folds}
+						onfold={(id, folded) => (folds = { ...folds, [id]: folded })}
+						{picked}
+						{picking}
+						onpick={canAdmin && !tapping.current ? pick : undefined}
+						onlayout={moveNodes}
+						onduplicate={duplicate}
+						onremove={remove}
+						definition={doc.definition}
+						issues={canvasIssues}
+						{selectedID}
+						run={inspectedRun}
+						onselection={(id) => (selectedID = id)}
+						readonly={!canAdmin}
+						onselect={configure}
+						onadd={openPicker}
+						onconnect={connect}
+					/>
+					<div
+						class="absolute start-3 top-3 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-2"
+					>
+						<Tip label={adminOnlyReason}>
+							{#snippet trigger(tipProps)}
+								<!-- A disabled button gets no pointer events, so the wrapper carries its tooltip. -->
+								<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+								<span {...tipProps} tabindex={!canAdmin ? 0 : undefined} class="inline-flex">
+									<Button
+										variant="outline"
+										size="sm"
+										disabled={!canAdmin}
+										onclick={() => openPicker(selectedID, 'after')}
+										><ThemeIcon role="add" class="size-4" />{m.workflows_add_step()}</Button
+									>
+								</span>
+							{/snippet}
+						</Tip>
+						<Button variant="outline" size="sm" onclick={() => canvas?.organize()}>
+							<ThemeIcon role="layout" class="size-4" />{m.workflows_organize()}
+						</Button>
+						{#if canAdmin && !tapping.current}<Button
+								variant={picking ? 'secondary' : 'outline'}
+								size="sm"
+								aria-pressed={picking}
+								onclick={() => {
+									if (picking) return stopPicking();
+									inspector = false;
+									picking = true;
+								}}><ThemeIcon role="check" class="size-4" />{m.workflows_select_steps()}</Button
+							>{/if}
+						{#if picking && !picked.length}<span
+								class="rounded bg-background/90 px-2 py-1 text-xs text-muted-foreground"
+								role="status">{m.workflows_select_help()}</span
+							>{:else if Object.keys(offsets).length}<span
+								class="max-w-sm rounded bg-background/90 px-2 py-1 text-xs text-muted-foreground"
+								role="status"
+								>{layoutStored
+									? m.version_saved_in_browser()
+									: m.workflows_layout_session_only()}</span
+							>{/if}
+						{#if canvasIssues.length}<Button
 								variant="outline"
-								size="icon"
-								disabled={!canAdmin}
-								aria-label={m.workflows_add_step()}
-								onclick={() => openPicker(selectedID, 'after')}
-								><ThemeIcon role="add" class="size-5" /></Button
-							>
-						</span>
-					{/snippet}
-				</Tip>
-				<div
-					class="absolute end-3 bottom-3 flex items-center gap-2 rounded-lg border bg-card p-2 shadow-sm"
-				>
-					<Button
-						variant="ghost"
-						size="sm"
-						onclick={(event) => {
-							returnTo = event.currentTarget;
-							openStep('source', 'sample');
-						}}>{m.workflows_test_data()}</Button
-					><Button
-						size="sm"
-						variant="outline"
-						disabled={busy || saving || !canAdmin}
-						onclick={() => action('preview')}
+								size="sm"
+								class="text-destructive"
+								onclick={() => configure(canvasIssues[0].node)}
+								><ProtectedIcon icon="warning" class="size-4" />{m.common_needs_attention()} · {canvasIssues.length}</Button
+							>{/if}
+					</div>
+					<div
+						class="absolute end-3 bottom-3 flex items-center gap-2 rounded-lg border bg-card p-2 shadow-sm"
 					>
-						<ThemeIcon role="eye" class="size-4" />{m.workflows_run_preview()}
-					</Button>
-				</div>
-				{#if !doc.definition.steps?.length}<div
-						class="pointer-events-none absolute inset-x-0 bottom-20 text-center text-sm text-muted-foreground"
-					>
-						{m.workflows_connect_help()}
-					</div>{/if}
-			{/if}
+						<Button
+							variant="ghost"
+							size="sm"
+							onclick={(event) => {
+								returnTo = event.currentTarget;
+								openStep('source', 'sample');
+							}}>{m.workflows_test_data()}</Button
+						><Button
+							size="sm"
+							variant="outline"
+							disabled={busy || saving || !canAdmin}
+							onclick={() => action('preview')}
+						>
+							<ThemeIcon role="eye" class="size-4" />{m.workflows_run_preview()}
+						</Button>
+					</div>
+					{#if !doc.definition.steps?.length}<div
+							class="pointer-events-none absolute inset-x-0 bottom-20 text-center text-sm text-muted-foreground"
+						>
+							{m.workflows_connect_help()}
+						</div>{/if}
+				</div>{/if}
 		</div>
+		{#if panel === 'runs' && overview && !inspector && selectedRun}<SidePanel
+				title={m.common_details()}
+				onclose={() => (overview = false)}
+				><RunInspector
+					workspaceID={initial.workspace_id}
+					runID={selectedRun}
+					brief
+					{accounts}
+					onrun={(id) => {
+						showRun(id);
+						void runsQuery.refetch();
+					}}
+				/></SidePanel
+			>{/if}
+		{#if panel === 'configure' && pickedSteps.length}<SelectionPanel
+				steps={pickedSteps}
+				{wrappable}
+				readonly={!canAdmin}
+				onchange={changePicked}
+				onwrap={wrapPicked}
+				onclose={stopPicking}
+			/>{/if}
 
 		{#if picker}
 			<NodePicker
@@ -1174,6 +1368,7 @@
 		<StepWorkspace
 			bind:element={workspaceElement}
 			bind:pane
+			bind:expanded
 			open={inspector}
 			stepID={selectedID}
 			origin={nodeElement}
@@ -1205,6 +1400,7 @@
 			onclosed={returnFocus}
 			menu={panel === 'configure' && step && canAdmin ? stepMenu : undefined}
 			notice={error ? errorNotice : undefined}
+			facts={panel === 'runs' && shownResult ? stepFacts : undefined}
 			input={selectedID === 'source' ? undefined : stepInput}
 			settings={stepSettings}
 			output={selectedID === 'source' && panel !== 'runs' ? testData : stepOutput}
@@ -1273,6 +1469,14 @@
 			workspaceID={initial.workspace_id}
 			buildID={selectedBuildID}
 		/>{/key}
+{/snippet}
+
+{#snippet stepFacts()}
+	{#if shownResult}{@const { run, result } = shownResult}<StepFacts
+			{run}
+			result={{ ...result, round: result.round ?? shownRun.shown[result.step_id] }}
+			onretry={result.state === 'failed' ? retryStep : undefined}
+		/>{/if}
 {/snippet}
 
 {#snippet stepInput(heading?: Snippet)}

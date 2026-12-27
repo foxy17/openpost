@@ -10,7 +10,7 @@
 	import * as DropdownMenu from '@openpost/ui/components/dropdown-menu';
 	import { Input } from '@openpost/ui/components/input';
 	import { Tip } from '@openpost/ui/components/tooltip';
-	import { ThemeIcon } from '@openpost/ui/themes/icons/index';
+	import { ProtectedIcon, ThemeIcon } from '@openpost/ui/themes/icons/index';
 	import type { ThemeIconRole } from '@openpost/ui/themes/index';
 	import SegmentedControl from '@openpost/ui/components/segmented-control';
 	import OverflowMenu from '#lib/components/overflow-menu.svelte';
@@ -26,6 +26,7 @@
 	let {
 		open,
 		pane = $bindable('settings'),
+		expanded = $bindable(false),
 		element = $bindable(null),
 		stepID,
 		origin,
@@ -46,6 +47,7 @@
 		onclosed,
 		menu,
 		notice,
+		facts,
 		input,
 		settings,
 		output
@@ -53,6 +55,8 @@
 		open: boolean;
 		/** The pane in front when the window has no room for all three. */
 		pane?: StepPane;
+		/** Large, over the canvas, instead of beside it. */
+		expanded?: boolean;
 		element?: HTMLElement | null;
 		stepID: string;
 		/** The node on the canvas that the workspace grows from and returns to. */
@@ -79,6 +83,8 @@
 		onclosed: () => void;
 		menu?: Snippet;
 		notice?: Snippet;
+		/** What a recorded step took and used. */
+		facts?: Snippet;
 		/** Left out for a trigger, which receives nothing. Each side takes the switch that replaces its title. */
 		input?: Snippet<[Snippet | undefined]>;
 		settings: Snippet;
@@ -88,6 +94,10 @@
 	const three = new MediaQuery('(min-width: 1100px)');
 	const roomy = new MediaQuery('(min-width: 900px)');
 	const phone = new MediaQuery('(max-width: 639px)');
+	const docked = $derived(!phone.current && !expanded);
+	/** Room for one pane only. */
+	const single = $derived(phone.current || docked);
+	const wide = $derived(roomy.current && !docked);
 	const MIN_SIDE = 240;
 	const MIN_SETTINGS = 360;
 
@@ -106,12 +116,12 @@
 	const outputWidth = $derived(fit(panes[end], width - MIN_SETTINGS - (input ? MIN_SIDE : 0)));
 	const inputWidth = $derived(input ? fit(panes.input, width - MIN_SETTINGS - outputWidth) : 0);
 	const columns = $derived.by(() => {
-		if (phone.current) return 'minmax(0,1fr)';
+		if (single) return 'minmax(0,1fr)';
 		if (three.current) return `${input ? `${inputWidth}px ` : ''}minmax(0,1fr) ${outputWidth}px`;
 		return input ? 'minmax(0,5fr) minmax(0,6fr)' : 'minmax(0,6fr) minmax(0,5fr)';
 	});
 	const shows = (name: StepPane) =>
-		phone.current ? front === name : three.current || name === 'settings' || name === shownSide;
+		single ? front === name : three.current || name === 'settings' || name === shownSide;
 
 	/** A small version of the workspace that sits on its node. Phones raise a sheet instead. */
 	const small = $derived.by(() => {
@@ -125,6 +135,20 @@
 			const scale = Math.max(0.1, node.width / Math.min(1600, innerWidth - 48));
 			return `--dialog-transform: translate(${x}px, ${y}px) scale(${scale})`;
 		});
+	});
+
+	// Opening beside the canvas hands the focus over just as the large view does.
+	$effect(() => {
+		if (!open || !docked) return;
+		visited = '';
+		void tick().then(() => {
+			if (open && !element?.contains(document.activeElement)) onstart();
+		});
+		return () => {
+			void tick().then(() => {
+				if (!open) onclosed();
+			});
+		};
 	});
 
 	let visited = '';
@@ -306,172 +330,199 @@
 	{/if}
 {/snippet}
 
-<Dialog.Root {open} onOpenChange={(value) => !value && onclose()}>
-	<Dialog.Content
-		bind:ref={element}
-		data-workflow-inspector
-		showCloseButton={false}
-		mobileLayout="sheet"
-		style={small}
-		class="flex h-[calc(100dvh-0.75rem)] max-h-none flex-col gap-0 overflow-hidden bg-card p-0 text-sm sm:h-[min(60rem,calc(100dvh-3rem))] sm:max-h-none sm:w-[calc(100vw-3rem)] sm:max-w-[1600px] data-closed:duration-200"
-		onclickcapture={ownClick}
-		onOpenAutoFocus={(event) => {
-			// A delayed initial focus can interrupt typing in a field the user already chose.
-			event.preventDefault();
-			pressed = false;
-			visited = '';
-			if (!element?.contains(document.activeElement)) onstart();
-		}}
-		onCloseAutoFocus={(event) => {
-			event.preventDefault();
-			onclosed();
-		}}
-	>
-		<Dialog.Title class="sr-only">{title}</Dialog.Title>
-		<Dialog.Description class="sr-only">{m.workflows_details()}</Dialog.Description>
-		<header class="flex shrink-0 items-center gap-2 border-b px-3 py-2">
-			{#if roomy.current}
-				{#each previous.slice(0, 2) as item (item.id)}{@render neighbour(
-						item,
-						m.workflows_previous_step({ step: item.label }),
-						formatShortcut('alt+left')
-					)}{/each}
-				{#if previous.length}{@render arrow()}{/if}
-			{:else if !phone.current}{@render jump(previous, false)}{/if}
-			<div class="flex min-w-0 items-center gap-1.5 {roomy.current ? '' : 'flex-1'}">
-				{#if icon}<NodeIcon icon={icon.role} category={icon.category} size="sm" />{/if}
-				<div class="min-w-0 {roomy.current ? '' : 'flex-1'}">
-					{#if onrename}
-						<Input
-							aria-label={m.workflows_step_name()}
-							value={title}
-							maxlength={100}
-							dir="auto"
-							class="h-6 max-w-full min-w-24 border-transparent bg-transparent px-1.5 text-ui-start text-sm font-medium text-ellipsis shadow-none hover:border-input focus-visible:border-input [@media(pointer:coarse)]:h-9 {roomy.current
-								? 'field-sizing-content w-auto max-w-72'
-								: ''}"
-							oninput={(event) => onrename(event.currentTarget.value)}
-						/>
-					{:else}<h2 class="truncate px-1.5 text-ui-start text-sm font-medium" dir="auto">
-							{title}
-						</h2>{/if}
-					{#if kind}<p class="ms-px truncate px-1.5 text-xs leading-4 text-muted-foreground">
-							{kind}
-						</p>{/if}
-				</div>
+{#snippet content()}
+	<header class="flex shrink-0 items-center gap-2 border-b px-3 py-2">
+		{#if wide}
+			{#each previous.slice(0, 2) as item (item.id)}{@render neighbour(
+					item,
+					m.workflows_previous_step({ step: item.label }),
+					formatShortcut('alt+left')
+				)}{/each}
+			{#if previous.length}{@render arrow()}{/if}
+		{:else if !single}{@render jump(previous, false)}{/if}
+		<div class="flex min-w-0 items-center gap-1.5 {wide ? '' : 'flex-1'}">
+			{#if icon}<NodeIcon icon={icon.role} category={icon.category} size="sm" />{/if}
+			<div class="min-w-0 {wide ? '' : 'flex-1'}">
+				{#if onrename}
+					<Input
+						aria-label={m.workflows_step_name()}
+						value={title}
+						maxlength={100}
+						dir="auto"
+						class="h-6 max-w-full min-w-24 border-transparent bg-transparent px-1.5 text-ui-start text-sm font-medium text-ellipsis shadow-none hover:border-input focus-visible:border-input [@media(pointer:coarse)]:h-9 {wide
+							? 'field-sizing-content w-auto max-w-72'
+							: ''}"
+						oninput={(event) => onrename(event.currentTarget.value)}
+					/>
+				{:else}<h2 class="truncate px-1.5 text-ui-start text-sm font-medium" dir="auto">
+						{title}
+					</h2>{/if}
+				{#if kind}<p class="ms-px truncate px-1.5 text-xs leading-4 text-muted-foreground">
+						{kind}
+					</p>{/if}
 			</div>
-			{#if roomy.current}
-				{#if following.length}{@render arrow()}{/if}
-				{#each following.slice(0, 2) as item (item.port)}{@render neighbour(
-						item,
-						item.id
-							? [item.choice, m.workflows_next_step({ step: item.label })]
-									.filter(Boolean)
-									.join(': ')
-							: name(item),
-						item.id ? formatShortcut('alt+right') : ''
-					)}{/each}
-				{#if following.length > 2}{@render choices(
-						following.slice(2),
-						m.workflows_next_steps(),
-						true,
-						following.length - 2
-					)}{/if}
-			{:else if !phone.current}{@render jump(following, true)}{/if}
-			<div class="ms-auto flex shrink-0 items-center gap-1">
-				<span class="px-1 text-xs text-muted-foreground" aria-live="polite">{status}</span>
-				{#if !phone.current}{@render main()}{/if}
-				{#if menu}<OverflowMenu label={m.common_more_actions()} items={menu} />{/if}
-				<Button
+		</div>
+		{#if wide}
+			{#if following.length}{@render arrow()}{/if}
+			{#each following.slice(0, 2) as item (item.port)}{@render neighbour(
+					item,
+					item.id
+						? [item.choice, m.workflows_next_step({ step: item.label })].filter(Boolean).join(': ')
+						: name(item),
+					item.id ? formatShortcut('alt+right') : ''
+				)}{/each}
+			{#if following.length > 2}{@render choices(
+					following.slice(2),
+					m.workflows_next_steps(),
+					true,
+					following.length - 2
+				)}{/if}
+		{:else if !single}{@render jump(following, true)}{/if}
+		<div class="ms-auto flex shrink-0 items-center gap-1">
+			<span class="px-1 text-xs text-muted-foreground" aria-live="polite">{status}</span>
+			{#if !single}{@render main()}{/if}
+			{#if menu}<OverflowMenu label={m.common_more_actions()} items={menu} />{/if}
+			{#if !phone.current}<Button
 					variant="ghost"
 					size="icon"
 					class="[@media(pointer:coarse)]:size-11"
-					aria-label={m.workflows_close_node()}
-					onclick={onclose}><ThemeIcon role="close" class="size-4" /></Button
-				>
-			</div>
-		</header>
-		{@render notice?.()}
-		{#if phone.current}
-			<div class="shrink-0 border-b px-3 py-2">
-				<SegmentedControl
-					label={m.workflows_details()}
-					options={[
-						...(input ? [{ value: 'input' as const, label: m.workflows_input() }] : []),
-						{ value: 'settings' as const, label: m.common_settings() },
-						{ value: 'output' as const, label: outputLabel }
-					]}
-					value={front}
-					onchange={(next) => (pane = next)}
-				/>
-			</div>
-		{/if}
-		<div
-			bind:clientWidth={width}
-			class="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]"
-			style:grid-template-columns={columns}
-		>
-			{#if input}
-				<div
-					class="relative min-h-0 min-w-0 bg-muted/20 sm:border-e"
-					class:hidden={!shows('input')}
-				>
-					{@render input(phone.current ? untitled : three.current ? undefined : sideSwitch)}
-					{#if three.current}<PanelResizeHandle
-							edge="right"
-							label={m.workflows_resize_input()}
-							value={inputWidth}
-							minimum={MIN_SIDE}
-							maximum={Math.max(MIN_SIDE, width - MIN_SETTINGS - outputWidth)}
-							defaultValue={DEFAULT_PANES.input * width}
-							class={grip}
-							onresize={(size) => (panes = { ...panes, input: size / width })}
-							oncommit={() => writeStepPanes(panes)}
-						/>{/if}
-				</div>
-			{/if}
-			{#key stepID}<div
-					role="region"
-					aria-label={m.common_settings()}
-					tabindex="-1"
-					data-step-settings
-					class="min-h-0 min-w-0 overflow-y-auto overscroll-contain outline-none {flush
-						? ''
-						: 'p-4 sm:p-5'}"
-					class:hidden={!shows('settings')}
-				>
-					<div class={flush ? 'h-full' : 'mx-auto max-w-2xl'}>{@render settings()}</div>
-				</div>{/key}
-			<div
-				class="relative min-h-0 min-w-0 bg-muted/20 {three.current || !input
-					? 'sm:border-s'
-					: '-order-1 sm:border-e'}"
-				class:hidden={!shows('output')}
+					aria-label={expanded ? m.workflows_shrink() : m.workflows_expand()}
+					onclick={() => (expanded = !expanded)}
+					><ProtectedIcon
+						icon={expanded ? 'editor-exit-fullscreen' : 'editor-fullscreen'}
+						class="size-4"
+					/></Button
+				>{/if}
+			<Button
+				variant="ghost"
+				size="icon"
+				class="[@media(pointer:coarse)]:size-11"
+				aria-label={m.workflows_close_node()}
+				onclick={onclose}><ThemeIcon role="close" class="size-4" /></Button
 			>
-				{@render output(
-					phone.current ? untitled : three.current || !input ? undefined : sideSwitch
-				)}
-				{#if three.current}<PanelResizeHandle
-						edge="left"
-						label={m.workflows_resize_output()}
-						value={outputWidth}
+		</div>
+	</header>
+	{@render notice?.()}
+	{@render facts?.()}
+	{#if single}
+		<div class="shrink-0 border-b px-3 py-2">
+			<SegmentedControl
+				label={m.workflows_details()}
+				options={[
+					...(input ? [{ value: 'input' as const, label: m.workflows_input() }] : []),
+					{ value: 'settings' as const, label: m.common_settings() },
+					{ value: 'output' as const, label: outputLabel }
+				]}
+				value={front}
+				onchange={(next) => (pane = next)}
+			/>
+		</div>
+	{/if}
+	<div
+		bind:clientWidth={width}
+		class="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]"
+		style:grid-template-columns={columns}
+	>
+		{#if input}
+			<div class="relative min-h-0 min-w-0 bg-muted/20 sm:border-e" class:hidden={!shows('input')}>
+				{@render input(single ? untitled : three.current ? undefined : sideSwitch)}
+				{#if three.current && !single}<PanelResizeHandle
+						edge="right"
+						label={m.workflows_resize_input()}
+						value={inputWidth}
 						minimum={MIN_SIDE}
-						maximum={Math.max(MIN_SIDE, width - MIN_SETTINGS - inputWidth)}
-						defaultValue={DEFAULT_PANES[end] * width}
+						maximum={Math.max(MIN_SIDE, width - MIN_SETTINGS - outputWidth)}
+						defaultValue={DEFAULT_PANES.input * width}
 						class={grip}
-						onresize={(size) => (panes = { ...panes, [end]: size / width })}
+						onresize={(size) => (panes = { ...panes, input: size / width })}
 						oncommit={() => writeStepPanes(panes)}
 					/>{/if}
 			</div>
-		</div>
-		{#if phone.current}
-			<footer
-				class="flex shrink-0 items-center gap-2 border-t px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
-			>
-				{@render jump(previous, false)}
-				{#if run}{@render main()}{:else}<span class="flex-1"></span>{/if}
-				{@render jump(following, true)}
-			</footer>
 		{/if}
-	</Dialog.Content>
-</Dialog.Root>
+		{#key stepID}<div
+				role="region"
+				aria-label={m.common_settings()}
+				tabindex="-1"
+				data-step-settings
+				class="min-h-0 min-w-0 overflow-y-auto overscroll-contain outline-none {flush
+					? ''
+					: 'p-4 sm:p-5'}"
+				class:hidden={!shows('settings')}
+			>
+				<div class={flush ? 'h-full' : 'mx-auto max-w-2xl'}>{@render settings()}</div>
+			</div>{/key}
+		<div
+			class="relative min-h-0 min-w-0 bg-muted/20 {(three.current && !single) || !input
+				? 'sm:border-s'
+				: '-order-1 sm:border-e'}"
+			class:hidden={!shows('output')}
+		>
+			{@render output(single ? untitled : three.current || !input ? undefined : sideSwitch)}
+			{#if three.current && !single}<PanelResizeHandle
+					edge="left"
+					label={m.workflows_resize_output()}
+					value={outputWidth}
+					minimum={MIN_SIDE}
+					maximum={Math.max(MIN_SIDE, width - MIN_SETTINGS - inputWidth)}
+					defaultValue={DEFAULT_PANES[end] * width}
+					class={grip}
+					onresize={(size) => (panes = { ...panes, [end]: size / width })}
+					oncommit={() => writeStepPanes(panes)}
+				/>{/if}
+		</div>
+	</div>
+	{#if single}
+		<footer
+			class="flex shrink-0 items-center gap-2 border-t px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+		>
+			{@render jump(previous, false)}
+			{#if run}{@render main()}{:else}<span class="flex-1"></span>{/if}
+			{@render jump(following, true)}
+		</footer>
+	{/if}
+{/snippet}
+
+{#if docked}
+	{#if open}<div
+			bind:this={element}
+			role="dialog"
+			aria-label={title}
+			tabindex="-1"
+			data-workflow-inspector
+			class="flex w-[400px] max-w-[60%] shrink-0 flex-col border-s bg-card text-sm outline-none"
+			onkeydown={(event) => {
+				if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+				event.preventDefault();
+				onclose();
+			}}
+		>
+			{@render content()}
+		</div>{/if}
+{:else}
+	<Dialog.Root {open} onOpenChange={(value) => !value && onclose()}>
+		<Dialog.Content
+			bind:ref={element}
+			data-workflow-inspector
+			showCloseButton={false}
+			mobileLayout="sheet"
+			style={small}
+			class="flex h-[calc(100dvh-0.75rem)] max-h-none flex-col gap-0 overflow-hidden bg-card p-0 text-sm sm:h-[min(60rem,calc(100dvh-3rem))] sm:max-h-none sm:w-[calc(100vw-3rem)] sm:max-w-[1600px] data-closed:duration-200"
+			onclickcapture={ownClick}
+			onOpenAutoFocus={(event) => {
+				// A delayed initial focus can interrupt typing in a field the user already chose.
+				event.preventDefault();
+				pressed = false;
+				visited = '';
+				if (!element?.contains(document.activeElement)) onstart();
+			}}
+			onCloseAutoFocus={(event) => {
+				event.preventDefault();
+				if (!open) onclosed();
+			}}
+		>
+			<Dialog.Title class="sr-only">{title}</Dialog.Title>
+			<Dialog.Description class="sr-only">{m.workflows_details()}</Dialog.Description>
+			{@render content()}
+		</Dialog.Content>
+	</Dialog.Root>
+{/if}

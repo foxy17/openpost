@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { components } from '#lib/api/types.js';
 import { getLocaleTag } from '#lib/i18n.ts';
 import { formatClockTime, formatDateTime } from '#lib/relative-time.ts';
@@ -74,4 +75,45 @@ export function formatDuration(step: {
 		unitDisplay: 'short',
 		maximumFractionDigits: taken < 1000 ? 0 : 1
 	}).format(value);
+}
+
+export type Round = { round: number; passed?: boolean; feedback: string };
+const historySchema = z
+	.array(z.object({ round: z.number(), passed: z.boolean(), feedback: z.string().catch('') }))
+	.catch([]);
+
+/** Every round of a block so far. The one still running has no verdict yet. */
+export function repeatRounds(run: Pick<Run, 'steps'>, id: string): Round[] {
+	const block = run.steps?.find((step) => step.step_id === id);
+	const rounds: Round[] = historySchema.parse(block?.output?.history);
+	const current = Number(block?.output?.round);
+	if (block?.state !== 'succeeded' && current > rounds.length)
+		rounds.push({ round: current, feedback: '' });
+	return rounds;
+}
+
+type RoundResult = { step_id: string; round?: number };
+
+/** One result for each step: the chosen round inside a block, or its last one. */
+export function resultsAt<T extends RoundResult>(
+	steps: readonly T[] | null | undefined,
+	rounds: Readonly<Record<string, number>>,
+	blockOf: (id: string) => string | undefined
+): T[] {
+	const results = new Map<string, T>();
+	for (const result of steps ?? []) {
+		const chosen = result.round && rounds[blockOf(result.step_id) ?? ''];
+		if (!chosen || chosen === result.round) results.set(result.step_id, result);
+	}
+	return [...results.values()];
+}
+
+/** The whole time a finished run took, or how long it has been going. */
+export function runDuration(run: Pick<RunSummary, 'created_at' | 'updated_at'>): string {
+	return formatDuration({ started_at: run.created_at, completed_at: run.updated_at });
+}
+
+/** The most rounds any block of the run needed. */
+export function roundsUsed(run: Pick<RunSummary, 'steps'>): number {
+	return Math.max(0, ...(run.steps ?? []).map((step) => step.round ?? 0));
 }
