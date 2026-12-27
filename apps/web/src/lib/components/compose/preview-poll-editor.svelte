@@ -53,7 +53,7 @@
 	let editButton = $state<HTMLButtonElement | null>(null);
 	let form = $state<HTMLElement | null>(null);
 	let draft = $state<PollContent>();
-	let clearableFlags = $state<Array<'multiple' | 'hide_totals'>>([]);
+	let clearableFlags = $state<Array<'multiple' | 'hide_totals' | 'keep_open'>>([]);
 	const legacy = $derived(mode === 'legacy');
 	const canSave = $derived(
 		draft &&
@@ -92,10 +92,13 @@
 							: (enumDuration ?? 86400))
 				),
 				multiple: Boolean(settings.poll_multiple),
-				hide_totals: Boolean(settings.poll_hide_totals)
+				hide_totals: Boolean(settings.poll_hide_totals),
+				keep_open: Boolean(settings.poll_keep_open)
 			};
 		}
-		clearableFlags = (['multiple', 'hide_totals'] as const).filter((field) => draft?.[field]);
+		clearableFlags = (['multiple', 'hide_totals', 'keep_open'] as const).filter(
+			(field) => draft?.[field]
+		);
 		toggle(true);
 	}
 	function setMode(next: string) {
@@ -121,6 +124,7 @@
 					next.poll_duration = POLL_DURATION_ENUMS.get(draft.duration_seconds) ?? '';
 				if (field.key === 'poll_multiple') next.poll_multiple = Boolean(draft.multiple);
 				if (field.key === 'poll_hide_totals') next.poll_hide_totals = Boolean(draft.hide_totals);
+				if (field.key === 'poll_keep_open') next.poll_keep_open = Boolean(draft.keep_open);
 			}
 			onLegacyChange(next);
 		} else if (value)
@@ -163,7 +167,7 @@
 			onChange={(next) => (draft = next)}
 		/>
 		<div>
-			{#each [{ key: 'poll_multiple', label: m.compose_poll_multiple(), field: 'multiple' as const }, { key: 'poll_hide_totals', label: m.compose_poll_hide_totals(), field: 'hide_totals' as const }] as option (option.key)}
+			{#each [{ key: 'poll_multiple', label: m.compose_poll_multiple(), field: 'multiple' as const }, { key: 'poll_hide_totals', label: m.compose_poll_hide_totals(), field: 'hide_totals' as const }, { key: 'poll_keep_open', label: m.compose_poll_keep_open(), field: 'keep_open' as const }] as option (option.key)}
 				{@const supported = destination.fields.some(
 					(field) => field.key === option.key && !field.unavailable_reason
 				)}

@@ -51,6 +51,10 @@ type PublishRequest struct {
 
 	writeBoundary   PublishWriteBoundary
 	writeCheckpoint PublishWriteCheckpoint
+
+	// acceptedProviderState replaces the provider state of an accepted write.
+	// Adapters set it when the accepted post differs from what was asked.
+	acceptedProviderState string
 }
 
 type PublishSubmissionState string
@@ -120,6 +124,9 @@ func executePreparedPublishWrite(req *PublishRequest, prepared PublishResult, wr
 	}
 	result := AcceptedPublishResult(externalID)
 	result.ProviderState = prepared.ProviderState
+	if state := req.acceptedState(); state != "" {
+		result.ProviderState = state
+	}
 	result.ProviderReference = prepared.ProviderReference
 	if err := req.Checkpoint(result); err != nil {
 		return result, err
@@ -137,6 +144,13 @@ func (r *PublishRequest) SetWriteFence(boundary PublishWriteBoundary, checkpoint
 	}
 	r.writeBoundary = boundary
 	r.writeCheckpoint = checkpoint
+}
+
+func (r *PublishRequest) acceptedState() string {
+	if r == nil {
+		return ""
+	}
+	return r.acceptedProviderState
 }
 
 func (r *PublishRequest) BeginWrite(result PublishResult) error {

@@ -203,6 +203,8 @@ export const previewCapabilities: Record<PreviewPlatform, PreviewCapability> = {
   instagram: {
     formats: ["post", "story", "reel"],
     media: commonMedia,
+    polls: true,
+    maxPollOptions: 4,
   },
   facebook: {
     formats: ["post", "story", "reel", "video"],

@@ -44,6 +44,9 @@ func (i *InstagramAdapter) validatePublishSettings(req *PublishRequest) error {
 			return errors.New("an Instagram AI info label requires a feed post, carousel or Reel")
 		}
 	}
+	if err := validateInstagramPollRequest(req); err != nil {
+		return err
+	}
 	for _, media := range req.MediaSettings {
 		if settingBool(media, "paid_partnership") {
 			return errors.New("choose the Instagram paid partnership label for the whole post")
@@ -62,7 +65,7 @@ func validateInstagramLoginSettings(req *PublishRequest) error {
 	settings := append([]map[string]interface{}{req.Settings}, req.MediaSettings...)
 	for _, values := range settings {
 		for key := range values {
-			if key == "paid_partnership" && !settingBool(values, key) {
+			if (key == "paid_partnership" || key == "poll_keep_open") && !settingBool(values, key) {
 				continue
 			}
 			value := settingString(values, key)

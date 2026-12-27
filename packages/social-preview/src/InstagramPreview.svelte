@@ -30,6 +30,7 @@
     Boolean(warning && revealedWarning !== warning),
   );
   const media = $derived(primary.media ?? model.media);
+  const poll = $derived(primary.poll ?? model.poll);
   const handle = $derived(model.identity.handle.replace(/^@/u, ""));
   const isVertical = $derived(
     model.format === "story" || model.format === "reel",
@@ -38,6 +39,12 @@
 
 {#if isVertical}
   <VerticalPreview {model} platform="instagram" {compact} />
+  <!-- Reels show the poll with the expanded caption, so it sits below the player. -->
+  {#if model.format === "reel" && poll}
+    <div class="reel-poll">
+      <PreviewPoll segment={primary} {poll} {platform} />
+    </div>
+  {/if}
 {:else}
   <article
     class={["instagram-preview", `platform-${platform}`, compact && "compact"]}
@@ -102,8 +109,8 @@
               card={model.card}
               {platform}
             />{/if}
-          {#if platform === "pixelfed" && model.poll}<PreviewPoll segment={primary}
-              poll={model.poll}
+          {#if poll}<PreviewPoll segment={primary}
+              {poll}
               {platform}
             />{/if}
           {#if platform !== "pixelfed"}<small>{model.createdAtLabel ?? t().now}</small>{/if}
@@ -121,6 +128,13 @@
 {/if}
 
 <style>
+  .reel-poll {
+    --native-fg: currentColor;
+    --native-muted: currentColor;
+    --poll-accent: currentColor;
+    padding-inline: 0.85rem;
+  }
+
   .instagram-preview {
     --native-bg: light-dark(#fff, #0c1014);
     --native-surface: light-dark(#fff, #0c1014);

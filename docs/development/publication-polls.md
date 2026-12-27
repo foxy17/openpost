@@ -45,13 +45,17 @@ Text and media overrides are independent from poll choices. The composer can mat
 
 `services/publicationpoll` resolves the canonical value into provider body and settings without modifying authored data. The API materializes that output on create and update, including canonical-only edits. The publisher resolves again before the first provider write. Store authored body overrides separately from generated poll text; copying rendered text back as an override duplicates questions on the next save.
 
-Native validation uses the provider catalogue, then account-resolved constraints. Do not truncate answers, change choices or silently fall back to text. LinkedIn receives its separate question and canonical duration enums; old `ONE_WEEK` and `TWO_WEEKS` inputs remain accepted and map to `SEVEN_DAYS` and `FOURTEEN_DAYS`. Pixelfed's unverified poll setting is unavailable to new shared native polls.
+Native validation uses the provider catalogue, then account-resolved constraints. Do not truncate answers, change choices or silently fall back to text. LinkedIn receives its separate question and canonical duration enums; old `ONE_WEEK` and `TWO_WEEKS` inputs remain accepted and map to `SEVEN_DAYS` and `FOURTEEN_DAYS`. Instagram uses the caption as the question, so the question is appended to the body. Its polls join photos, carousels and Reels, close after three days, and stay open only when the poll sets `keep_open`. They need a Facebook Login connection. Pixelfed's unverified poll setting is unavailable to new shared native polls.
 
 Each thread segment owns its poll. A destination that joins a thread may use explicit text or omit choices. It cannot carry native, custom or legacy polls across the join. Joined text versions append poll blocks in source order after the combined body. The preview follows the same order. The composer blocks conversion to one post when later segments contain shared polls, preserving their content for an explicit decision.
 
 Resolved capabilities include segment-scoped fields applicable to any effective post in a preserved thread. The composer and validation still check media on the poll's own post. Media on another post cannot hide its native poll fields. Joined outputs use their combined media shape; Social Set presets retain only fields common to every supported shape.
 
 Removing the shared poll clears only generated poll text and settings. Independent legacy settings remain with their destination.
+
+## Instagram poll failures
+
+Meta can publish a post and still fail to create its poll. The adapter then accepts the write with the provider state `instagram:v1:published_without_poll`. The publisher records a `caption_poll_failed` event in the commit that completes the segment. The post stays published and is never retried, because a poll cannot be added to a live post. If the publish response is lost and the post is recovered later, Meta's poll status is lost with it and no warning is recorded.
 
 ## Verification
 

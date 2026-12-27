@@ -335,6 +335,8 @@ func sanitizedLifecycleEvent(
 		}
 		if eventType == lifecycle.EventVideoCoverFailed {
 			response.Error.Message = "Open the video on Facebook to change its cover."
+		} else if eventType == lifecycle.EventCaptionPollFailed {
+			response.Error.Message = "Instagram could not add the poll. A poll can't be added to a live post."
 		} else if lifecycleFailureMatchesCurrent(rendition, delivery, response.Error, response.Superseded) {
 			response.Error.Message = safeCurrentRenditionError(rendition)
 			response.Error.Action = rendition.ErrorAction
@@ -391,6 +393,7 @@ var lifecycleSummaries = map[string]string{
 	lifecycle.EventUploadStarted:          "Media upload started",
 	lifecycle.EventUploadResumed:          "Media upload resumed",
 	lifecycle.EventVideoCoverFailed:       "Video published without the custom cover",
+	lifecycle.EventCaptionPollFailed:      "Published without the poll",
 	lifecycle.EventProviderProcessing:     "Sent to the network",
 	lifecycle.EventPublished:              "Published",
 	lifecycle.EventFailed:                 "Could not publish",

@@ -6409,6 +6409,7 @@
 	"compose_poll_question_required": "Add a poll question.",
 	"compose_poll_multiple": "Allow multiple selections",
 	"compose_poll_hide_totals": "Hide totals until voting ends",
+	"compose_poll_keep_open": "Keep voting open after 3 days",
 	"compose_poll_use_body": "Use post text as the question",
 	"compose_poll_limit": "This account allows {count} characters per answer.",
 	"compose_poll_feature_unsupported": "This account doesn’t support the selected voting options. Customize its poll.",

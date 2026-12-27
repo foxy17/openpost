@@ -170,7 +170,7 @@ Put a shared poll in a canonical segment's `settings.poll`. Choose a mode for ea
 - `custom` needs an independent `poll` object (question, options, duration) in that destination choice.
 - `legacy` keeps the destination's existing `poll_*` settings when you add a shared poll.
 
-Option IDs must be unique and stable. Each answer is one line, and commas stay part of it. `multiple` and `hide_totals` need native destination support. When editing or copying, preserve the whole `settings.poll` object and keep generated poll text out of `body_override`.
+Option IDs must be unique and stable. Each answer is one line, and commas stay part of it. `multiple`, `hide_totals` and `keep_open` (Instagram only, voting has no end date) need native destination support. When editing or copying, preserve the whole `settings.poll` object and keep generated poll text out of `body_override`.
 
 ## Validate and publish
 

@@ -93,7 +93,7 @@ WITH events AS (
  LEFT JOIN renditions r ON r.id = e.rendition_id AND r.publication_id = e.publication_id
  WHERE e.created_at BETWEEN ? AND ? AND (
   (e.type = 'published' AND e.status = 'succeeded' AND e.metadata_json->>'segment_id' IS NULL)
-  OR (e.type IN ('failed','video_cover_failed','moderation_action_failed') AND e.status = 'failed'
+  OR (e.type IN ('failed','video_cover_failed','caption_poll_failed','moderation_action_failed') AND e.status = 'failed'
    AND (e.type <> 'failed' OR (coalesce(e.metadata_json->>'error_kind','') <> 'provider_ambiguous'
    AND coalesce(e.metadata_json->>'error_code','') NOT IN ('ambiguous_provider_write','idempotent_provider_retry','outcome_unknown','manual_resolution')))))
 ), facts AS (

@@ -124,11 +124,11 @@
 						onclick={() => setMode('native')}>{m.compose_poll_use_shared()}</Button
 					>{/if}
 			</div>
-			{#each [{ key: 'poll_multiple', label: m.compose_poll_multiple(), checked: content.multiple ?? false, update: (multiple: boolean) => updateContent( { ...content, multiple } ) }, { key: 'poll_hide_totals', label: m.compose_poll_hide_totals(), checked: content.hide_totals ?? false, update: (hide_totals: boolean) => updateContent( { ...content, hide_totals } ) }] as field (field.key)}
+			{#each [{ key: 'poll_multiple', label: m.compose_poll_multiple(), checked: content.multiple ?? false, update: (multiple: boolean) => updateContent( { ...content, multiple } ) }, { key: 'poll_hide_totals', label: m.compose_poll_hide_totals(), checked: content.hide_totals ?? false, update: (hide_totals: boolean) => updateContent( { ...content, hide_totals } ) }, { key: 'poll_keep_open', label: m.compose_poll_keep_open(), checked: content.keep_open ?? false, update: (keep_open: boolean) => updateContent( { ...content, keep_open } ) }] as field (field.key)}
 				{@const supported = destination.fields.some(
 					(definition) => definition.key === field.key && !definition.unavailable_reason
 				)}
-				{#if supported || field.checked || (field.key === 'poll_multiple' ? sharedContent.multiple : sharedContent.hide_totals)}
+				{#if supported || field.checked || (field.key === 'poll_multiple' ? sharedContent.multiple : field.key === 'poll_hide_totals' ? sharedContent.hide_totals : sharedContent.keep_open)}
 					<label class="flex min-h-11 items-center gap-2 text-sm"
 						><Checkbox
 							checked={field.checked}

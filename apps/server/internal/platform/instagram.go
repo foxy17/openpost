@@ -510,6 +510,11 @@ func (i *InstagramAdapter) createMediaContainer(ctx context.Context, accessToken
 		values["product_tags"] = normalized
 	}
 
+	if !carouselItem {
+		if err := addInstagramPoll(values, req); err != nil {
+			return "", err
+		}
+	}
 	id, err := i.postInstagramContainer(ctx, instagramUserID, values, "instagram media container")
 	if err != nil {
 		i.logRequestFailure("media_create", instagramUserID, err)
@@ -680,6 +685,9 @@ func (i *InstagramAdapter) createCarouselContainer(ctx context.Context, accessTo
 	}
 	if locationID := settingString(req.Settings, "location_id"); locationID != "" {
 		values["location_id"] = locationID
+	}
+	if err := addInstagramPoll(values, req); err != nil {
+		return "", err
 	}
 	return i.postInstagramContainer(ctx, instagramUserID, values, "instagram carousel container")
 }
@@ -1282,7 +1290,7 @@ func (i *InstagramAdapter) resumeFinalContainer(ctx context.Context, accessToken
 		}
 
 		result := AcceptedPublishResult(externalID)
-		result.ProviderState = instagramPublishedProviderState
+		result.ProviderState = textutil.FirstNonEmpty(req.acceptedState(), instagramPublishedProviderState)
 		result.ProviderReference = pending.ProviderReference
 		return result, nil
 	case "PUBLISHED":
@@ -1670,6 +1678,7 @@ func (i *InstagramAdapter) publishMediaContainer(ctx context.Context, accessToke
 		}
 		return "", fmt.Errorf("instagram media publish: %w", err)
 	}
+	noteInstagramPollFailure(req, respBody)
 	return instagramIDFromResponse("instagram media publish", respBody)
 }
 

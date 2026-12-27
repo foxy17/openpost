@@ -188,8 +188,9 @@ func (s *Service) completeRendition(ctx context.Context, plan *deliveryPlan, ext
 
 // completeSegments records accepted segments and, for the thread root, the
 // rendition's remote identity in one commit. A thread published in one
-// provider call completes all of its segments together.
-func (s *Service) completeSegments(ctx context.Context, renditionID string, segmentIDs []string, externalID, externalURL string, root bool) error {
+// provider call completes all of its segments together. record, when set, joins
+// the commit so facts about the accepted post cannot be lost.
+func (s *Service) completeSegments(ctx context.Context, renditionID string, segmentIDs []string, externalID, externalURL string, root bool, record func(context.Context, bun.IDB) error) error {
 	err := s.fencedTx(ctx, func(ctx context.Context, tx bun.Tx) error {
 		if _, err := clearDeliveryError(tx.NewUpdate().Model((*models.RenditionSegment)(nil)).
 			Set("status = ?", models.RenditionStatusPublished).
@@ -200,6 +201,11 @@ func (s *Service) completeSegments(ctx context.Context, renditionID string, segm
 			Where("rendition_id = ?", renditionID).
 			Exec(ctx); err != nil {
 			return fmt.Errorf("persisting rendition segment result: %w", err)
+		}
+		if record != nil {
+			if err := record(ctx, tx); err != nil {
+				return err
+			}
 		}
 		if root {
 			return saveRenditionExternalIdentity(ctx, tx, renditionID, externalID, externalURL)

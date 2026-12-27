@@ -24,6 +24,7 @@ type Content struct {
 	DurationSeconds int      `json:"duration_seconds"`
 	Multiple        bool     `json:"multiple,omitempty"`
 	HideTotals      bool     `json:"hide_totals,omitempty"`
+	KeepOpen        bool     `json:"keep_open,omitempty"`
 }
 
 type Mode string
@@ -158,7 +159,7 @@ func resolveNative(content Content, answers []string, provider, outputProfile, b
 	for _, option := range []struct {
 		key     string
 		enabled bool
-	}{{"poll_multiple", content.Multiple}, {"poll_hide_totals", content.HideTotals}} {
+	}{{"poll_multiple", content.Multiple}, {"poll_hide_totals", content.HideTotals}, {"poll_keep_open", content.KeepOpen}} {
 		if !option.enabled {
 			continue
 		}

@@ -9,7 +9,8 @@ const pollContentSchema = z.object({
 	options: z.array(z.object({ id: z.string(), text: z.string() })),
 	duration_seconds: z.number(),
 	multiple: z.boolean().optional(),
-	hide_totals: z.boolean().optional()
+	hide_totals: z.boolean().optional(),
+	keep_open: z.boolean().optional()
 });
 export const sharedPollSchema = pollContentSchema.extend({
 	destinations: z.record(
@@ -64,6 +65,10 @@ export function supportsNativePoll(fields: SettingDefinition[]): boolean {
 	return fields.some((field) => field.key === 'poll_options' && !field.unavailable_reason);
 }
 
+export function pollAllowsMedia(field: Pick<SettingDefinition, 'media_shapes'>): boolean {
+	return Boolean(field.media_shapes?.some((shape) => shape !== 'text' && shape !== 'link'));
+}
+
 export function clearPollSettings(settings: ComposerSettings): ComposerSettings {
 	return Object.fromEntries(Object.entries(settings).filter(([key]) => !key.startsWith('poll_')));
 }
@@ -105,6 +110,7 @@ export function resolvePollPreview(
 		values.poll_duration = POLL_DURATION_ENUMS.get(content.duration_seconds) ?? '';
 	if (has('poll_multiple')) values.poll_multiple = Boolean(content.multiple);
 	if (has('poll_hide_totals')) values.poll_hide_totals = Boolean(content.hide_totals);
+	if (has('poll_keep_open')) values.poll_keep_open = Boolean(content.keep_open);
 	return { body, settings: values };
 }
 

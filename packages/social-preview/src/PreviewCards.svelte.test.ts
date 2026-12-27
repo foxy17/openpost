@@ -49,6 +49,23 @@ describe("authored content in destination cards", () => {
   });
 });
 
+describe("Instagram caption polls", () => {
+  for (const format of ["post", "reel"] as const) {
+    it(`shows the poll options of a ${format}`, async () => {
+      const screen = render(SocialPreview, {
+        model: createPreviewModel({
+          platform: "instagram",
+          format,
+          media: [image("First")],
+          segments: [{ id: "one", text: "Tea or coffee?" }],
+          poll: { options: ["Tea", "Coffee"] },
+        }),
+      });
+      await expect.element(screen.getByText("Coffee", { exact: true })).toBeVisible();
+    });
+  }
+});
+
 describe("preview reader controls", () => {
   it("changes an Instagram carousel without forcing portrait artwork into a square", async () => {
     const screen = render(SocialPreview, {

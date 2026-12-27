@@ -784,7 +784,7 @@ func legacyControl(fieldType string) string {
 
 func settingGroup(key string) string {
 	switch key {
-	case "poll_options", "poll_duration_minutes", "poll_expires_in_seconds", "poll_multiple", "poll_hide_totals",
+	case "poll_options", "poll_duration_minutes", "poll_expires_in_seconds", "poll_multiple", "poll_hide_totals", "poll_keep_open",
 		"reply_settings", "reply_control", "reply_approvals", "visibility", "reshare_disabled", "first_comment":
 		return "conversation"
 	case "paid_partnership", "made_with_ai", "commercial_content", "brand_content_toggle", "brand_organic_toggle",
@@ -2096,6 +2096,7 @@ func validateCapability(capability Capability, body, title, description string, 
 		issues = append(issues, validateMediaItem(capability, item)...)
 	}
 	issues = append(issues, validateUnsupportedSettings(capability, settings)...)
+	issues = append(issues, validateInstagramPoll(capability, body, settings)...)
 	for _, field := range capability.Settings {
 		if field.Key == "title" || field.Key == "description" {
 			continue
@@ -3314,6 +3315,9 @@ func instagramSettings(profile string) []SettingDefinition {
 			Key: "collaborators", Label: "Collaborators", Type: "tags", Control: "user_picker",
 			Constraints: SettingConstraint{MaxItems: providerlimits.InstagramMaxCollaborators},
 		})
+	}
+	if providerlimits.InstagramPollSupported(profile) {
+		settings = append(settings, instagramPollSettings()...)
 	}
 	settings = append(settings,
 		SettingDefinition{Key: "location_id", Label: "Location", Type: "select", Control: "remote_picker", OptionsSource: "instagram_locations"},

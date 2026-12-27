@@ -73,7 +73,9 @@ func (s *Service) executePlan(ctx context.Context, plan *deliveryPlan) error {
 		segment.externalID = externalID
 		externalURL := textutil.FirstNonEmptyRaw(result.ExternalURL, publisherExternalURL(externalID))
 		if !plan.legacy {
-			if err := s.completeSegments(ctx, rendition.ID, []string{segment.id}, externalID, externalURL, rootExternalID == ""); err != nil {
+			if err := s.completeSegments(ctx, rendition.ID, []string{segment.id}, externalID, externalURL, rootExternalID == "", func(ctx context.Context, tx bun.IDB) error {
+				return recordCaptionPollFailure(ctx, tx, plan, segment.id, result)
+			}); err != nil {
 				return err
 			}
 			s.recordPublishedPost(ctx, publication.WorkspaceID, scope.operationID)
@@ -133,7 +135,7 @@ func (s *Service) executeThreadPlan(ctx context.Context, plan *deliveryPlan, pro
 	}
 	externalID := result.ExternalID
 	externalURL := textutil.FirstNonEmptyRaw(result.ExternalURL, publisherExternalURL(externalID))
-	if err := s.completeSegments(ctx, rendition.ID, segmentIDs, externalID, externalURL, true); err != nil {
+	if err := s.completeSegments(ctx, rendition.ID, segmentIDs, externalID, externalURL, true, nil); err != nil {
 		return err
 	}
 	s.recordPublishedPost(ctx, publication.WorkspaceID, scope.operationID)

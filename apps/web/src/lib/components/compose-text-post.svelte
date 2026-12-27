@@ -56,6 +56,7 @@
 		readSharedPoll,
 		resolvePollPreview,
 		clearPollSettings,
+		pollAllowsMedia,
 		supportsNativePoll,
 		type SharedPoll
 	} from './compose/polls';
@@ -1672,7 +1673,10 @@
 		const fields = visibleSettings(account);
 		if (!supportsNativePoll(fields)) return m.compose_poll_unavailable();
 		const definition = fields.find((field) => field.key === 'poll_options')!;
-		if ((getVariantMediaIds(account.id, post.key) ?? post.mediaIds).length)
+		if (
+			!pollAllowsMedia(definition) &&
+			(getVariantMediaIds(account.id, post.key) ?? post.mediaIds).length
+		)
 			return m.compose_poll_media_conflict();
 		if (content.options.length > (definition.constraints?.max_items ?? 4))
 			return m.compose_poll_maximum({ count: definition.constraints?.max_items ?? 4 });
@@ -1682,7 +1686,8 @@
 			return m.compose_poll_limit({ count: maxLength });
 		if (
 			(content.multiple && !fields.some((field) => field.key === 'poll_multiple')) ||
-			(content.hide_totals && !fields.some((field) => field.key === 'poll_hide_totals'))
+			(content.hide_totals && !fields.some((field) => field.key === 'poll_hide_totals')) ||
+			(content.keep_open && !fields.some((field) => field.key === 'poll_keep_open'))
 		)
 			return m.compose_poll_feature_unsupported();
 		if (
