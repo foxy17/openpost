@@ -63,6 +63,7 @@ func (s *Service) request(ctx context.Context, workspaceID, key string, inputs m
 		return nil, err
 	}
 	client := *s.client
+	client.Timeout = timeout // the step's own limit replaces the shared client's
 	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
 		if err := netguard.SameHostHTTPSRedirectPolicy(next, via, maxWorkflowRedirects, secret != ""); err != nil {
 			if errors.Is(err, netguard.ErrTooManyRedirects) {
@@ -81,15 +82,7 @@ func (s *Service) request(ctx context.Context, workspaceID, key string, inputs m
 }
 
 func requestTimeout(inputs map[string]any) (time.Duration, error) {
-	timeout := 20.0
-	var err error
-	if value, ok := inputs["timeout"]; ok {
-		timeout, err = number(value)
-	}
-	if err != nil || timeout < 1 || timeout > 30 {
-		return 0, errors.New("request timeout must be between 1 and 30 seconds")
-	}
-	return time.Duration(timeout * float64(time.Second)), nil
+	return secondsOption(inputs[stepOptionTimeout], defaultHTTPTimeout, maxHTTPTimeout)
 }
 
 func (s *Service) prepareHTTPRequest(ctx context.Context, key string, inputs map[string]any) (*http.Request, error) {

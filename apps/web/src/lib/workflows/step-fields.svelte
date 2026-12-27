@@ -58,7 +58,7 @@
 			id={`workflow-${field.key}`}
 			{...field}
 			value={step.inputs?.[field.key]}
-			references={field.code ? [] : references}
+			references={field.code || field.authored ? [] : references}
 			onchange={(value) => oninputs({ [field.key]: value })}
 		/>{/each}
 	{#if step.kind === 'code'}<p class="text-xs leading-5 text-muted-foreground">

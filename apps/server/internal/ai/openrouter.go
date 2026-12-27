@@ -204,6 +204,9 @@ func (o *OpenRouter) complete(ctx context.Context, request GenerateRequest, json
 	if jsonObject {
 		chatRequest.ResponseFormat.OfJSONObject = &shared.ResponseFormatJSONObjectParam{}
 	}
+	if request.Timeout > 0 {
+		requestOptions = append(requestOptions, option.WithRequestTimeout(request.Timeout))
+	}
 	if o.direct {
 		requestOptions = append(requestOptions, option.WithMaxRetries(0), option.WithJSONSet("store", false))
 	}

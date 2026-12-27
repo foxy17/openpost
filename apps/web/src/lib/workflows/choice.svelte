@@ -7,6 +7,7 @@
 		id,
 		label,
 		describedby,
+		placeholder = '',
 		disabled = false
 	}: {
 		value: string;
@@ -15,13 +16,15 @@
 		id?: string;
 		label?: string;
 		describedby?: string;
+		placeholder?: string;
 		disabled?: boolean;
 	} = $props();
 </script>
 
 <Select.Root {value} onValueChange={onchange} {disabled}>
 	<Select.Trigger {id} aria-label={label} aria-describedby={describedby} class="w-full min-w-0"
-		><span class="truncate">{options.find((option) => option.value === value)?.label ?? value}</span
+		><span class="truncate"
+			>{options.find((option) => option.value === value)?.label ?? (value || placeholder)}</span
 		></Select.Trigger
 	>
 	<Select.Content

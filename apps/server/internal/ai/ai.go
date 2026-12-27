@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // Generator is the provider-neutral boundary for model generation.
@@ -104,6 +105,8 @@ type GenerateRequest struct {
 	WebSearch       WebSearchConfig
 	MaxOutputTokens int64
 	ReasoningEffort ReasoningEffort
+	// Timeout replaces the client's per-request limit when positive.
+	Timeout time.Duration
 }
 
 // JSONSchema asks a generator adapter to constrain its response to one strict,

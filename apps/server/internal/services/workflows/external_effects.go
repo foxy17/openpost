@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"time"
 
@@ -48,6 +49,9 @@ type usageRecord struct {
 // External APIs cannot participate in the checkpoint transaction. Claim the
 // effect first and stop uncertain recovery rather than sending a duplicate write.
 func (s *Service) externalEffect(ctx context.Context, record runRecord, step Step, inputs map[string]any) (map[string]any, error) {
+	if err := s.extendStepLease(ctx, record, step, inputs); err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	effect := externalEffectRecord{RunID: record.ID, StepID: step.ID, WorkspaceID: record.WorkspaceID, Kind: step.Kind, State: StateRunning, OutputJSON: "{}", CreatedAt: now, UpdatedAt: now}
 	var claimed bool
@@ -124,7 +128,14 @@ func (s *Service) generate(ctx context.Context, record runRecord, step Step, inp
 	if err := json.Unmarshal([]byte(record.AuthorityJSON), &authority); err != nil {
 		return nil, err
 	}
+	options, err := parseAIStepOptions(step.Kind, inputs)
+	if err != nil {
+		return nil, err
+	}
 	model := s.model
+	if options.Model != "" {
+		model = options.Model
+	}
 	if step.Kind == KindAIDecision || step.Kind == KindAIRouter {
 		model = s.decisionModel
 	}
@@ -132,9 +143,9 @@ func (s *Service) generate(ctx context.Context, record runRecord, step Step, inp
 	if err := s.reserveAIUsage(ctx, &usage); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, options.Timeout)
 	defer cancel()
-	result, output, err := s.generateOutput(ctx, step, usage, inputs)
+	result, output, err := s.generateOutput(ctx, step, usage, inputs, options)
 	if result.Model != "" {
 		usage.Model = result.Model
 	}
@@ -147,7 +158,11 @@ func (s *Service) generate(ctx context.Context, record runRecord, step Step, inp
 	}
 	if err != nil {
 		usage.State = StateFailed
-		err = errors.New("AI generation failed; check the provider configuration and usage")
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = fmt.Errorf("AI generation timed out after %g seconds; raise this step's timeout or use a faster model", options.Timeout.Seconds())
+		} else {
+			err = errors.New("AI generation failed; check the provider configuration and usage")
+		}
 		output = nil
 	} else {
 		usage.State = StateSucceeded
@@ -183,7 +198,7 @@ func (s *Service) reserveAIUsage(ctx context.Context, usage *usageRecord) error 
 	})
 }
 
-func (s *Service) generateOutput(ctx context.Context, step Step, usage usageRecord, inputs map[string]any) (ai.GenerateResult, map[string]any, error) {
+func (s *Service) generateOutput(ctx context.Context, step Step, usage usageRecord, inputs map[string]any, options aiStepOptions) (ai.GenerateResult, map[string]any, error) {
 	model := usage.Model
 	if step.Kind == KindAIRouter {
 		return s.routeAI(ctx, step, usage, inputs)
@@ -200,6 +215,6 @@ func (s *Service) generateOutput(ctx context.Context, step Step, usage usageReco
 		output := map[string]any{"matched": decision.Probability >= decisionMatchThreshold, "probability": decision.Probability, "reason": ""}
 		return result, output, err
 	}
-	result, err := s.generator.Generate(ctx, ai.GenerateRequest{Model: model, SystemPrompt: textInput(inputs, "instructions"), UserPrompt: textInput(inputs, "text"), MaxOutputTokens: 2048})
+	result, err := s.generator.Generate(ctx, ai.GenerateRequest{Model: model, SystemPrompt: textInput(inputs, "instructions"), UserPrompt: textInput(inputs, "text"), MaxOutputTokens: options.MaxOutputTokens, ReasoningEffort: options.ReasoningEffort, Timeout: options.Timeout})
 	return result, map[string]any{"text": result.Text}, err
 }

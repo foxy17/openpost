@@ -1,6 +1,7 @@
 /* oxlint-disable anti-slop/no-runtime-typeof -- Authored JSON fields can be stored as structured literals or editor text; parse the text before discovering their output keys. */
 import type { Step } from './api';
 import { m } from '#lib/paraglide/messages.js';
+import { aiTextOptions, aiTimeout } from './ai-options';
 export type Reference = { value: string; label: string; dynamic?: boolean };
 export type FieldSpec = {
 	key: string;
@@ -13,6 +14,9 @@ export type FieldSpec = {
 	max?: number;
 	code?: boolean;
 	json?: boolean;
+	/** Entered directly; run data must not supply it. */
+	authored?: boolean;
+	placeholder?: string;
 	options?: { value: string; label: string }[];
 };
 const field = (
@@ -102,7 +106,7 @@ export function stepFields(kind: Step['kind'], inputs?: Step['inputs']): FieldSp
 			field('timeout', m.workflows_timeout(), {
 				numeric: true,
 				min: 1,
-				max: 30
+				max: 300
 			}),
 			field('response_format', m.workflows_response_format(), {
 				options: [
@@ -125,9 +129,13 @@ export function stepFields(kind: Step['kind'], inputs?: Step['inputs']): FieldSp
 			field('text', m.workflows_user_message(), {
 				...required,
 				multiline: true
-			})
+			}),
+			...aiTextOptions()
 		],
-		ai_router: () => [field('text', m.workflows_input(), { ...required, multiline: true })],
+		ai_router: () => [
+			field('text', m.workflows_input(), { ...required, multiline: true }),
+			aiTimeout(150)
+		],
 		ai_decision: () => [
 			field('text', m.workflows_input(), {
 				...required,
@@ -136,7 +144,8 @@ export function stepFields(kind: Step['kind'], inputs?: Step['inputs']): FieldSp
 			field('instructions', m.workflows_decision_criteria(), {
 				...required,
 				multiline: true
-			})
+			}),
+			aiTimeout(150)
 		],
 		set_fields: () => [field('fields', m.workflows_fields_json(), { ...required, json: true })],
 		text: () => [

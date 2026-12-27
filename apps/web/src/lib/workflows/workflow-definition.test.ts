@@ -395,3 +395,16 @@ it('labels a value below a step output by its step and path', () => {
 	expect(referenceLabel('order.other', references)).toBe('Read the order: other');
 	expect(referenceLabel('orders.data', references)).toBe('orders.data');
 });
+
+it('lets each AI step set its own limits from authored values', () => {
+	const step = newStep('ai_text');
+	step.inputs = { text: { literal: 'Write' }, model: { literal: 'gpt-6.2-sol' } };
+	const issues = () =>
+		workflowIssues({ schema: 1, source: { kind: 'manual' }, steps: [step] }).length;
+	expect(issues()).toBe(0);
+	step.inputs.timeout = { literal: 300 };
+	step.inputs.max_output_tokens = { literal: 32768 };
+	expect(issues()).toBe(0);
+	step.inputs.timeout = { literal: 301 };
+	expect(issues()).toBe(1);
+});

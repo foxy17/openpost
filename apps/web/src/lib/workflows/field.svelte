@@ -126,7 +126,14 @@
 </div>
 
 {#snippet literalEditor()}
-	{#if options}<Choice {id} value={text} {options} {label} onchange={write} />
+	{#if options}<Choice
+			{id}
+			value={text}
+			{options}
+			{label}
+			{placeholder}
+			onchange={write}
+		/>
 	{:else if !numeric || references.length}<TokenEditor
 			{id}
 			{label}

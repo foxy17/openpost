@@ -12,7 +12,7 @@
 	import { ThemeIcon } from '@openpost/ui/themes/icons/index';
 	import { releases } from '#lib/stores/releases.svelte.ts';
 	import { ui } from '#lib/stores/ui.svelte.ts';
-	import { openDocs } from '#lib/docs-links.ts';
+	import { openDocs, SOURCE_URL } from '#lib/docs-links.ts';
 	import { FEEDBACK_SHORTCUT, formatShortcut } from '#lib/shortcuts.ts';
 	let { onNavigate }: { onNavigate?: () => void } = $props();
 
@@ -70,6 +70,16 @@
 	}}
 >
 	<ThemeIcon role="help" class="size-4 text-muted-foreground" />{m.common_help()}
+	<ThemeIcon role="external-link" class="ms-auto size-3.5 text-muted-foreground" />
+</DropdownMenu.Item>
+<DropdownMenu.Item
+	class="min-h-9 gap-3 [@media(pointer:coarse)]:min-h-11"
+	onclick={() => {
+		onNavigate?.();
+		openDocs(SOURCE_URL);
+	}}
+>
+	<ThemeIcon role="code" class="size-4 text-muted-foreground" />{m.account_source_code()}
 	<ThemeIcon role="external-link" class="ms-auto size-3.5 text-muted-foreground" />
 </DropdownMenu.Item>
 <DropdownMenu.Item

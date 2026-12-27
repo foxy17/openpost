@@ -18,7 +18,9 @@ func NewOpenAI(key string, timeout time.Duration) (*OpenRouter, error) {
 	c, err := NewOpenRouter(OpenRouterConfig{
 		APIKey: key, BaseURL: "https://api.openai.com/v1", CompatibleEndpoint: true, Timeout: timeout,
 		HTTPClient: &http.Client{
-			Timeout:       timeout,
+			// The request timeout above is the normal limit. This one only bounds
+			// callers that ask for longer through GenerateRequest.Timeout.
+			Timeout:       max(timeout, 5*time.Minute),
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	})
