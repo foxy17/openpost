@@ -1,12 +1,18 @@
 # Fork only: once a day, merge the latest OpenPost release into `custom`, test
 # it, and publish an image. `custom` and the `stable` image tag move only after
 # every check passes, so a conflict or failure leaves the running version alone.
+# When a release conflicts or fails the checks, Copilot tries one small fix. The
+# fix is checked, then the whole run repeats on it. Anything else opens an issue.
 name: Fork daily release
 
 on:
   schedule:
     - cron: "30 18 * * *" # 00:00 in India
   workflow_dispatch:
+    inputs:
+      candidate:
+        description: Commit of an AI fix on the candidate branch (set by this workflow)
+        default: ""
 
 concurrency:
   group: fork-daily
@@ -17,6 +23,10 @@ permissions:
 
 env:
   IMAGE: ghcr.io/foxy17/openpost
+  BASE_BRANCH: custom
+  CANDIDATE_BRANCH: candidate
+  # A new major version can need manual steps. Raise this after reading them.
+  MAJOR: v9
 
 jobs:
   merge:
@@ -28,10 +38,13 @@ jobs:
       build: ${{ steps.merge.outputs.build }}
       sha: ${{ steps.merge.outputs.sha }}
       version: ${{ steps.merge.outputs.version }}
+      merged: ${{ steps.merge.outputs.merged }}
+      conflict: ${{ steps.merge.outputs.conflict }}
+      reason: ${{ steps.merge.outputs.reason }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: custom
+          ref: ${{ env.BASE_BRANCH }}
           fetch-depth: 0
           filter: blob:none
           # GITHUB_TOKEN may not push history that touches workflow files.
@@ -39,34 +52,41 @@ jobs:
       - id: merge
         env:
           GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ inputs.candidate }}
         run: |
           set -euo pipefail
+          out() { printf '%s\n' "$@" >> "$GITHUB_OUTPUT"; }
+          if [[ -n "$CANDIDATE" ]]; then
+            [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
+            [[ "$(git rev-parse "origin/$CANDIDATE_BRANCH")" == "$CANDIDATE" ]]
+            git merge-base --is-ancestor HEAD "$CANDIDATE"
+            version="$(git log -1 --grep '^Merge OpenPost v' --format=%s "$CANDIDATE" | sed 's/^Merge OpenPost //')"
+            [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            out build=true merged=false conflict=false "sha=$CANDIDATE" "version=$version"
+            exit 0
+          fi
           version="$(gh api repos/getopenpost/openpost/releases/latest --jq .tag_name)"
           [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          git config user.name "openpost-fork"
-          git config user.email "openpost-fork@users.noreply.github.com"
-          git fetch --no-tags https://github.com/getopenpost/openpost.git "refs/tags/$version:refs/tags/$version"
-          build=true
-          if git merge-base --is-ancestor "$version^{commit}" HEAD; then
-            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || build=false
-          else
-            git merge --no-ff --no-commit "$version" || true
-            # The project's own CI, release and deployment jobs never run here.
-            find .github/workflows -type f ! -name 'fork-*.yml' -print0 |
-              xargs -0 -r git rm -qf --ignore-unmatch --
-            if [[ -n "$(git ls-files --unmerged)" ]]; then
-              echo "::error::$version conflicts with the fork's changes:"
-              git diff --name-only --diff-filter=U
-              exit 1
-            fi
-            git commit -m "Merge OpenPost $version"
+          out "version=$version"
+          if [[ "${version%%.*}" != "$MAJOR" ]]; then
+            out build=false merged=false conflict=false "reason=OpenPost $version is a new major version. Read its upgrade notes first."
+            exit 0
           fi
-          if [[ "$build" == true ]]; then git push --force origin HEAD:refs/heads/candidate; fi
-          {
-            echo "build=$build"
-            echo "sha=$(git rev-parse HEAD)"
-            echo "version=$version"
-          } >> "$GITHUB_OUTPUT"
+          .github/fork/merge.sh "$version" > "$RUNNER_TEMP/conflicts"
+          if [[ -s "$RUNNER_TEMP/conflicts" ]]; then
+            cat "$RUNNER_TEMP/conflicts"
+            out build=false merged=false conflict=true
+            exit 0
+          fi
+          build=true merged=false
+          if [[ -f "$(git rev-parse --git-path MERGE_HEAD)" ]]; then
+            git commit -q -m "Merge OpenPost $version"
+            merged=true
+          elif [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            build=false
+          fi
+          if [[ "$build" == true ]]; then git push --force origin "HEAD:refs/heads/$CANDIDATE_BRANCH"; fi
+          out "build=$build" "merged=$merged" conflict=false "sha=$(git rev-parse HEAD)"
 
   backend:
     name: Backend tests (${{ matrix.shard }})
@@ -206,10 +226,174 @@ jobs:
           ssh-key: ${{ secrets.FORK_DEPLOY_KEY }}
       # Source first: people using the new version must be able to get it.
       # This push is refused if `custom` gained commits during the run.
-      - run: git push origin "$SHA:refs/heads/custom"
+      - run: git push origin "$SHA:refs/heads/$BASE_BRANCH"
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - run: docker buildx imagetools create --tag "$IMAGE:stable" "$IMAGE:sha-$SHA"
+
+  ai:
+    name: Ask Copilot for a fix
+    needs: [merge, backend, frontend, image]
+    # One try per release. It holds no key that can change this repository.
+    if: >-
+      always() && needs.merge.result == 'success' && inputs.candidate == '' &&
+      (needs.merge.outputs.conflict == 'true' ||
+      (needs.merge.outputs.merged == 'true' && contains(needs.*.result, 'failure')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    env:
+      VERSION: ${{ needs.merge.outputs.version }}
+      MODE: ${{ needs.merge.outputs.conflict == 'true' && 'conflict' || 'tests' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.merge.outputs.sha || env.BASE_BRANCH }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm install --global @github/copilot@1.0.129
+      - name: Prepare the problem
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/fix"
+          cd "$RUNNER_TEMP/fix" && : > conflicts && cd "$GITHUB_WORKSPACE"
+          cp .github/fork/prompt-common.md "$RUNNER_TEMP/prompt.md"
+          if [[ "$MODE" == conflict ]]; then
+            .github/fork/merge.sh "$VERSION" > "$RUNNER_TEMP/fix/conflicts"
+            printf '\nThe merge of %s left conflicts in the files below. Resolve them and edit no other file. "HEAD" is the fork.\n\n' "$VERSION" >> "$RUNNER_TEMP/prompt.md"
+            cat "$RUNNER_TEMP/fix/conflicts" >> "$RUNNER_TEMP/prompt.md"
+          else
+            printf '\n%s merged without conflicts, but these checks failed. Fix the code, never the tests. The end of each log is in .ai-logs.\n\n' "$VERSION" >> "$RUNNER_TEMP/prompt.md"
+            mkdir .ai-logs
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+              --jq '.jobs[] | select(.conclusion == "failure") | "\(.id) \(.name)"' |
+              while read -r id name; do
+                echo "- $name (.ai-logs/$id.txt)" >> "$RUNNER_TEMP/prompt.md"
+                gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" | tail -n 600 > ".ai-logs/$id.txt"
+              done
+          fi
+          printf '.ai-logs/\n.ai-verdict.md\n' >> "$(git rev-parse --git-path info/exclude)"
+          git add -A
+          git write-tree > "$RUNNER_TEMP/fix/base"
+      - name: Run Copilot
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: |
+          copilot -p "$(cat "$RUNNER_TEMP/prompt.md")" --no-ask-user --no-auto-update --no-color \
+            --disable-builtin-mcps --secret-env-vars=COPILOT_GITHUB_TOKEN \
+            --allow-tool=write --allow-tool='shell(git diff)' --allow-tool='shell(git log)' --allow-tool='shell(git show)'
+      - name: Collect the fix
+        if: always()
+        run: |
+          set -euo pipefail
+          [[ -s "$RUNNER_TEMP/fix/base" ]] || exit 0
+          head -c 6000 .ai-verdict.md > "$RUNNER_TEMP/fix/verdict.md" 2>/dev/null || echo "Copilot did not finish." > "$RUNNER_TEMP/fix/verdict.md"
+          git add -A
+          git diff --cached --binary --no-renames "$(cat "$RUNNER_TEMP/fix/base")" > "$RUNNER_TEMP/fix/fix.patch"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ai-fix
+          path: ${{ runner.temp }}/fix
+          if-no-files-found: ignore
+
+  accept:
+    name: Check the fix and test it again
+    needs: [merge, ai]
+    if: always() && needs.ai.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: read
+    env:
+      VERSION: ${{ needs.merge.outputs.version }}
+      MODE: ${{ needs.merge.outputs.conflict == 'true' && 'conflict' || 'tests' }}
+    outputs:
+      reason: ${{ steps.check.outputs.reason }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.merge.outputs.sha || env.BASE_BRANCH }}
+          fetch-depth: 0
+          filter: blob:none
+          ssh-key: ${{ secrets.FORK_DEPLOY_KEY }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ai-fix
+          path: ${{ runner.temp }}/fix
+      - id: check
+        run: |
+          set -euo pipefail
+          fix="$RUNNER_TEMP/fix"
+          stop() { echo "reason=$1" >> "$GITHUB_OUTPUT"; echo "::error::$1"; exit 1; }
+          # Use the checks from this branch, not a copy the fix could change.
+          cp -r .github/fork "$RUNNER_TEMP/fork"
+          git config user.name "openpost-fork"
+          git config user.email "openpost-fork@users.noreply.github.com"
+          : > "$RUNNER_TEMP/conflicts"
+          if [[ "$MODE" == conflict ]]; then
+            "$RUNNER_TEMP/fork/merge.sh" "$VERSION" > "$RUNNER_TEMP/conflicts"
+            git add -A
+          fi
+          base="$(git write-tree)"
+          [[ "$base" == "$(cat "$fix/base")" ]] || stop "The fix was made for different code."
+          [[ "$(head -n 1 "$fix/verdict.md" | tr -d '\r ')" == SAFE ]] || stop "Copilot asked for a person to decide."
+          [[ -s "$fix/fix.patch" ]] || stop "The AI changed nothing."
+          git apply --index "$fix/fix.patch"
+          reason="$("$RUNNER_TEMP/fork/check-fix.sh" "$MODE" "$base" "$RUNNER_TEMP/conflicts")" || stop "$reason"
+          if [[ "$MODE" == conflict ]]; then
+            git commit -q -m "Merge OpenPost $VERSION" -m "Conflicts resolved by GitHub Copilot."
+          else
+            git commit -q -m "fix: adapt the fork to OpenPost $VERSION" -m "Written by GitHub Copilot."
+          fi
+          git push --force origin "HEAD:refs/heads/$CANDIDATE_BRANCH"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run fork-daily.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f candidate="$(git rev-parse HEAD)"
+
+  notify:
+    name: Ask for help
+    needs: [merge, backend, frontend, image, publish, ai, accept]
+    if: >-
+      always() && github.repository == 'foxy17/openpost' && needs.accept.result != 'success' &&
+      (contains(needs.*.result, 'failure') || needs.merge.outputs.conflict == 'true' || needs.merge.outputs.reason != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.merge.outputs.version }}
+      REASON: ${{ needs.merge.outputs.reason || needs.accept.outputs.reason }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name ai-fix --dir fix 2>/dev/null || true
+          {
+            echo "@$GITHUB_REPOSITORY_OWNER The update to OpenPost ${VERSION:-(unknown version)} was not installed. Your server keeps running its current version."
+            if [[ -n "$REASON" ]]; then printf '\n**Why:** %s\n' "$REASON"; fi
+            if [[ -s fix/conflicts ]]; then printf '\n**Files in conflict:**\n\n```text\n%s\n```\n' "$(head -n 40 fix/conflicts)"; fi
+            failed="$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | "- " + .name')"
+            if [[ -n "$failed" ]]; then printf '\n**Failed steps:**\n\n%s\n' "$failed"; fi
+            if [[ -s fix/verdict.md ]]; then printf "\n**Copilot's note:**\n\n~~~~text\n%s\n~~~~\n" "$(sed 's/~~~~//g' fix/verdict.md)"; fi
+            printf '\n[Open the full log](%s)\n' "$RUN_URL"
+          } > body.md
+          title="OpenPost ${VERSION:-update} needs your attention"
+          # One issue per release, not one per day.
+          if [[ -z "$(gh issue list --state open --limit 100 --json title --jq ".[] | select(.title == \"$title\") | .title")" ]]; then
+            gh issue create --title "$title" --body-file body.md --assignee "$GITHUB_REPOSITORY_OWNER"
+          fi

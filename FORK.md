@@ -9,3 +9,11 @@ The `custom` branch is the latest OpenPost release plus these changes:
 - Workflow HTTP steps can wait up to 300 seconds.
 - Instagram photos, carousels and Reels can carry a caption poll when the account is connected through Facebook Login.
 - The account menu links to this source code.
+
+## Daily updates
+
+`.github/workflows/fork-daily.yml` merges the latest OpenPost release each night, runs every check and then publishes `ghcr.io/foxy17/openpost:stable` for ARM servers. A clean merge uses no AI.
+
+If the merge conflicts or a check fails after it, GitHub Copilot tries one small fix. `.github/fork/check-fix.sh` refuses fixes that are large, touch files without a conflict, change tests, migrations, dependencies or workflows, or remove a fork feature's tests. An accepted fix must pass every check again before anything is published. In all other cases, and for a new major version, nothing is published and the workflow asks a person.
+
+Copilot uses the `COPILOT_GITHUB_TOKEN` secret, a token that can only send Copilot requests. It expires on 27 March 2027.
