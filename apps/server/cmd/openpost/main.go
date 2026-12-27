@@ -86,6 +86,7 @@ import (
 	"github.com/openpost/backend/internal/services/notifications"
 	"github.com/openpost/backend/internal/services/oauth2messaging"
 	"github.com/openpost/backend/internal/services/organizationownership"
+	"github.com/openpost/backend/internal/services/ownermail"
 	"github.com/openpost/backend/internal/services/passwordmail"
 	"github.com/openpost/backend/internal/services/planningruns"
 	"github.com/openpost/backend/internal/services/postgeneration"
@@ -343,7 +344,28 @@ func main() {
 		Scopes:       []string{"openid", "profile", "email"},
 		JITEnabled:   true,
 	}}
+	feedbackService, err := feedback.NewConfiguredService(db, feedback.Config{
+		Enabled:    cfg.FeedbackEnabled,
+		Hosted:     cfg.Edition == config.EditionCloud,
+		OwnerInbox: cfg.OwnerUserID != "",
+		Recipient:  cfg.FeedbackRecipient,
+		SupportURL: cfg.FeedbackSupportURL,
+		AppVersion: version,
+	}, cfg.FeedbackDestinationURL)
+	if err != nil {
+		if cfg.Edition == config.EditionCloud {
+			fatalfWithDiagnostics(diagnosticsReporter, "feedback destination configuration is invalid: %v", err)
+		}
+		// Incomplete settings could be saved when feedback defaulted to off.
+		// Keep the instance usable without sending reports to another recipient.
+		log.Printf("In-app feedback disabled: %v", err)
+		feedbackService = feedback.NewService(db, feedback.Config{SupportURL: cfg.FeedbackSupportURL, AppVersion: version}, nil)
+	}
+
+	feedbackService.ConfigureChat(cfg.FounderDiscordBotToken, cfg.FounderDiscordChannelID, cfg.FounderDiscordUserID)
+
 	identityService := identity.NewService(db, tokenEncryptor, identity.Config{
+		OnVerifiedSignup:             feedbackService.EnqueueSignup,
 		PublicURL:                    cfg.PublicURL,
 		NativeCallbackURL:            cfg.OIDCNativeCallbackURL,
 		RegistrationsDisabled:        cfg.DisableRegistrations,
@@ -434,7 +456,12 @@ func main() {
 	if err != nil {
 		fatalfWithDiagnostics(diagnosticsReporter, "authentication email configuration is invalid: %v", err)
 	}
+	var ownerSender ownermail.Sender
+	if sender, ok := authMailSender.(*passwordmail.ResendSender); ok && cfg.OwnerUserID != "" && cfg.Edition == config.EditionCloud && strings.HasPrefix(cfg.PublicURL, "https://") {
+		ownerSender = sender
+	}
 	emailVerificationService := emailverification.NewService(db, emailverification.Config{
+		OnVerifiedSignup:      feedbackService.EnqueueSignup,
 		Secret:                cfg.JWTSecret,
 		PromoteFirstVerified:  true,
 		RegistrationsDisabled: cfg.DisableRegistrations,
@@ -920,25 +947,6 @@ func main() {
 		publicationBuilderApplication.SetVisualRenderer(templateRenderer)
 	}
 
-	feedbackService, err := feedback.NewConfiguredService(db, feedback.Config{
-		Enabled:    cfg.FeedbackEnabled,
-		Hosted:     cfg.Edition == config.EditionCloud,
-		Recipient:  cfg.FeedbackRecipient,
-		SupportURL: cfg.FeedbackSupportURL,
-		AppVersion: version,
-	}, cfg.FeedbackDestinationURL)
-	if err != nil {
-		if cfg.Edition == config.EditionCloud {
-			fatalfWithDiagnostics(diagnosticsReporter, "feedback destination configuration is invalid: %v", err)
-		}
-		// Incomplete settings could be saved when feedback defaulted to off.
-		// Keep the instance usable without sending reports to another recipient.
-		log.Printf("In-app feedback disabled: %v", err)
-		feedbackService = feedback.NewService(db, feedback.Config{SupportURL: cfg.FeedbackSupportURL, AppVersion: version}, nil)
-	}
-
-	feedbackService.ConfigureChat(cfg.FounderDiscordBotToken, cfg.FounderDiscordChannelID, cfg.FounderDiscordUserID)
-
 	organizationOwnershipService := organizationownership.NewService(db, notificationService, identityService)
 	workflowService := workflows.NewService(db, nil, tokenEncryptor)
 	workflowService.SetTelemetry(telemetryRecorder)
@@ -998,6 +1006,8 @@ func main() {
 			TrackedLinks: linkConfig,
 			Publisher:    publishSvc, Tokens: tokenManager, Storage: storage,
 			Workflows: workflowService, Feedback: feedbackService, Analytics: analyticsService,
+			// Every worker validates the complete lane. Without a sender, queued mail fails closed.
+			OwnerMail:      ownermail.New(ownerSender, db, cfg.PublicURL),
 			YouTubeProfile: youtubeProfileService, Billing: billingService, Waitlist: waitlistService,
 			BotIngress: botIngressService, Engagement: engagementService, Messaging: messagingService,
 			Notifications: notificationService, OrganizationOwnership: organizationOwnershipService,
@@ -1195,7 +1205,12 @@ func main() {
 			EmailVerificationRequired: cfg.EmailVerificationRequired,
 			PurchaseChoiceRequired:    cfg.Edition == config.EditionCloud || cfg.AppE2EHostedSignup,
 			PublicProfilesEnabled:     cfg.PublicProfilesEnabled,
+			OwnerPostHogSecret:        cfg.OwnerPostHogSecret,
+			OwnerEmailEnabled:         ownerSender != nil,
+			OwnerEvaluator:            evaluator,
+			OwnerModel:                cfg.EffectiveDecisionModel(),
 			AccountPolicy: handlers.AccountPolicy{
+				OwnerUserID:    cfg.OwnerUserID,
 				Required:       cfg.LegalAcceptanceRequired,
 				TermsURL:       cfg.TermsURL,
 				PrivacyURL:     cfg.PrivacyURL,
@@ -1243,7 +1258,7 @@ func main() {
 			Zernio:                       cfg.Zernio,
 			Telemetry:                    telemetryRecorder,
 			DiagnosticsReporter:          diagnosticsReporter,
-			DiagnosticsIngester:          newDiagnosticsIngester(cfg),
+			DiagnosticsIngester:          newDiagnosticsIngester(cfg, db),
 			MediaHandler:                 mediaHandler,
 			TemplateRenderer:             templateRenderer,
 			PublicMediaVerifier:          publicMediaVerifier,
@@ -1645,12 +1660,13 @@ func stopBundledPostgres() {
 // enabled only when the operator runs the official receiver and configures
 // the maintainer Discord webhook. The webhook URL is a secret: it is passed
 // by value and never logged here or anywhere downstream.
-func newDiagnosticsIngester(cfg *config.Config) *diagnostics.Ingester {
+func newDiagnosticsIngester(cfg *config.Config, db *bun.DB) *diagnostics.Ingester {
 	if cfg == nil {
 		return diagnostics.NewIngester(diagnostics.IngestConfig{})
 	}
 	return diagnostics.NewIngester(diagnostics.IngestConfig{
-		Enabled:           cfg.DiagnosticsIngestEnabled,
+		Enabled:           cfg.Edition == config.EditionCloud && cfg.DiagnosticsIngestEnabled,
+		DB:                db,
 		DiscordWebhookURL: cfg.DiagnosticsDiscordWebhookURL,
 	})
 }

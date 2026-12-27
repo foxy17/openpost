@@ -25,6 +25,7 @@ import (
 	"github.com/openpost/backend/internal/services/credentialguard"
 	"github.com/openpost/backend/internal/services/crypto"
 	"github.com/openpost/backend/internal/services/emailverification"
+	"github.com/openpost/backend/internal/services/feedback"
 	"github.com/openpost/backend/internal/services/identity"
 	"github.com/openpost/backend/internal/services/mfa"
 	"github.com/openpost/backend/internal/services/mfarecovery"
@@ -59,6 +60,7 @@ const (
 )
 
 type AuthHandler struct {
+	founderChat               *feedback.Service
 	db                        *bun.DB
 	auth                      *auth.Service
 	authenticator             middleware.Authenticator
@@ -278,6 +280,7 @@ type UserProfile struct {
 	PublicProfileEnabled       bool      `json:"public_profile_enabled" doc:"Whether the public activity profile is visible"`
 	PublicProfileVisibleFields []string  `json:"public_profile_visible_fields" doc:"Optional account fields visible while the public profile is enabled"`
 	ComposerExperience         string    `json:"composer_experience" enum:"specialized,unified" doc:"Preferred composer experience"`
+	IsCloudOwner               bool      `json:"is_cloud_owner,omitempty" doc:"Explicitly provisioned Cloud owner"`
 	IsAdmin                    bool      `json:"is_admin" doc:"Whether this user can manage instance-level settings"`
 	TermsVersion               string    `json:"terms_version,omitempty" doc:"Terms version accepted by the user"`
 	PrivacyVersion             string    `json:"privacy_version,omitempty" doc:"Privacy version acknowledged by the user"`
@@ -469,6 +472,10 @@ func (h *AuthHandler) handleRegister(ctx context.Context, input *RegisterInput) 
 	return h.issueAuthResponse(ctx, user)
 }
 
+func (h *AuthHandler) SetFounderChat(chat *feedback.Service) {
+	h.founderChat = chat
+}
+
 func (h *AuthHandler) captureSignupCompleted(ctx context.Context, userID string, explicitAlias ...string) {
 	if h.telemetry == nil {
 		return
@@ -641,8 +648,13 @@ func (h *AuthHandler) insertRegistrationUser(ctx context.Context, tx bun.Tx, use
 		return err
 	}
 	user.IsAdmin = userCount == 0 && !h.emailVerificationRequired
-	_, err = tx.NewInsert().Model(user).Exec(ctx)
-	return registrationInsertError(err)
+	if _, err = tx.NewInsert().Model(user).Exec(ctx); err != nil {
+		return registrationInsertError(err)
+	}
+	if h.emailVerificationRequired {
+		return nil
+	}
+	return h.founderChat.EnqueueSignup(ctx, tx, user.ID)
 }
 
 func ensureRegistrationIdentityAvailable(ctx context.Context, tx bun.Tx, email, username string) error {

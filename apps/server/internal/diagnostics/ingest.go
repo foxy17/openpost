@@ -1,9 +1,10 @@
 package diagnostics
 
 import (
-	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"github.com/openpost/backend/internal/discordwebhook"
+	"github.com/openpost/backend/internal/services/ownerissues"
+	"github.com/uptrace/bun"
 )
 
 const (
@@ -29,6 +32,7 @@ const (
 // URL is a secret: it comes only from the environment and is never logged,
 // exposed in API responses, or committed.
 type IngestConfig struct {
+	DB                *bun.DB
 	Enabled           bool
 	DiscordWebhookURL string
 	// PerMinute caps accepted reports globally across installations.
@@ -53,6 +57,7 @@ type Ingester struct {
 	sem         chan struct{}
 	client      *http.Client
 	now         func() time.Time
+	alerts      map[alertKey]*incident
 }
 
 // NewIngester builds an ingester. A nil or disabled config yields an
@@ -76,12 +81,14 @@ func NewIngester(config IngestConfig) *Ingester {
 	}
 	return &Ingester{
 		config: IngestConfig{
+			DB:                     config.DB,
 			Enabled:                config.Enabled && strings.TrimSpace(config.DiscordWebhookURL) != "",
 			DiscordWebhookURL:      strings.TrimSpace(config.DiscordWebhookURL),
 			PerMinute:              perMinute,
 			PerInstallationPerHour: perInstall,
 		},
 		perInstall: make(map[string]int),
+		alerts:     make(map[alertKey]*incident),
 		sem:        make(chan struct{}, defaultForwardConcurrency),
 		client:     client,
 		now:        now,
@@ -98,17 +105,51 @@ func (in *Ingester) IngestEnabled() bool {
 	return in.config.Enabled
 }
 
-// Accept validates one inbound report and applies abuse quotas. It returns
-// false for invalid, over-quota, or disabled ingest without logging the
-// report contents.
-func (in *Ingester) Accept(report Report) bool {
-	if in == nil {
-		return false
-	}
+var ErrIngestQuota = errors.New("diagnostics quota reached")
+
+// Accept applies quotas before storing an anonymized report. Discord remains
+// available for alerts if the receiver's database is temporarily unavailable.
+func (in *Ingester) Accept(ctx context.Context, report Report) error {
 	if err := ValidateReport(report); err != nil {
-		return false
+		return err
 	}
 	now := in.now().UTC()
+	if !in.admit(report.InstallationID, now) {
+		return ErrIngestQuota
+	}
+	if in.config.DB == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := ownerissues.RecordSample(ctx, in.config.DB, issueSample(report), report.InstallationID, now); err != nil {
+		log.Print("diagnostic report storage failed")
+		in.ForwardAsync(report)
+		return err
+	}
+	return nil
+}
+
+func issueSample(r Report) ownerissues.Input {
+	title, _ := diagnosticAdvice(r)
+	priority := "normal"
+	if r.ErrorCode == CodeStartupFailed || r.ErrorCode == CodeHTTPPanic || r.ErrorCode == CodeWorkerPanic {
+		priority = "high"
+	}
+	operation := r.Operation
+	if containsSensitiveString(operation) {
+		operation = ""
+	}
+	if containsSensitiveString(r.Version) {
+		r.Version = ""
+	}
+	summary := strings.Join(strings.Fields(strings.Join([]string{r.Surface, r.HTTPMethod, operation, r.Provider, r.ErrorKind}, " ")), " ")
+	key := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{r.Surface, r.HTTPMethod, r.Operation, r.ErrorCode, r.ErrorKind, r.Provider}, "|"))))
+	return ownerissues.Input{Source: "diagnostic", DedupeKey: key, Title: title, Summary: summary,
+		Category: r.ErrorCode, Priority: priority, Version: r.Version, Occurrences: r.OccurrenceCount, FirstSeen: r.FirstSeen, LastSeen: r.LastSeen}
+}
+
+func (in *Ingester) admit(installation string, now time.Time) bool {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	if !in.config.Enabled {
@@ -125,24 +166,122 @@ func (in *Ingester) Accept(report Report) bool {
 		in.hourStart = now.Truncate(time.Hour)
 		clear(in.perInstall)
 	}
-	if in.perInstall[report.InstallationID] >= in.config.PerInstallationPerHour {
+	if in.perInstall[installation] >= in.config.PerInstallationPerHour {
 		return false
 	}
 	if len(in.perInstall) >= maxIngestInstallations {
-		if _, known := in.perInstall[report.InstallationID]; !known {
+		if _, known := in.perInstall[installation]; !known {
 			return false
 		}
 	}
 	in.minuteCount++
-	in.perInstall[report.InstallationID]++
+	in.perInstall[installation]++
 	return true
 }
 
-// ForwardAsync delivers an accepted report to Discord without blocking the
-// caller. Delivery is best-effort: saturation and failures drop the report.
-// The webhook URL never appears in logs.
+// Keep the receipt on the receiver. An installation may be restarting
+// before its local deduplicator or database is available.
+type alertKey struct {
+	DedupeKey
+	installation, revision, provider, database, storage string
+	status                                              int
+	origin                                              Frame
+}
+
+type incident struct {
+	report                  Report
+	messageID               string
+	lastReceived, nextWrite time.Time
+	sampleStart             time.Time
+	sampleCount             int
+	dirty, sending          bool
+}
+
+const (
+	incidentQuietPeriod = time.Hour
+	updateInterval      = 10 * time.Minute
+	// More than one hour of distinct signatures at the default global limit.
+	maxIncidents = 2048
+)
+
+// ForwardAsync runs after quota admission. Discord delivery is best effort,
+// with one in-flight write per incident and a bounded number across all keys.
 func (in *Ingester) ForwardAsync(report Report) {
 	if in == nil {
+		return
+	}
+	key := alertKey{
+		DedupeKey:    dedupeKeyFor(report),
+		installation: report.InstallationID, revision: report.Revision,
+		provider: report.Provider, status: report.HTTPStatus,
+		database: report.DBDriver, storage: report.StorageDriver,
+	}
+	if len(report.Frames) > 0 {
+		key.origin = report.Frames[0]
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if !in.config.Enabled {
+		return
+	}
+	now := in.now()
+	a := in.alerts[key]
+	if a == nil || (!a.sending && now.Sub(a.lastReceived) >= incidentQuietPeriod) {
+		if a == nil && len(in.alerts) >= maxIncidents {
+			return
+		}
+		if len(in.alerts) == 0 {
+			time.AfterFunc(time.Minute, in.sweep)
+		}
+		a = &incident{report: report}
+		a.report.OccurrenceCount = 0
+		in.alerts[key] = a
+	}
+	a.add(report, now)
+	in.writeLocked(a, now)
+}
+
+func (a *incident) add(r Report, now time.Time) {
+	// Sender samples and the final summary for one window are cumulative.
+	// Startup reports have no window and each represents one occurrence.
+	n := max(1, r.OccurrenceCount)
+	if r.OccurrenceCount > 1 && !r.FirstSeen.IsZero() && r.FirstSeen.Equal(a.sampleStart) {
+		n = max(0, r.OccurrenceCount-a.sampleCount)
+		a.sampleCount = max(a.sampleCount, r.OccurrenceCount)
+	} else {
+		a.sampleStart, a.sampleCount = r.FirstSeen, n
+	}
+	a.report.OccurrenceCount += min(n, maxOccurrences-a.report.OccurrenceCount)
+	if !r.FirstSeen.IsZero() && (a.report.FirstSeen.IsZero() || r.FirstSeen.Before(a.report.FirstSeen)) {
+		a.report.FirstSeen = r.FirstSeen
+	}
+	if r.LastSeen.After(a.report.LastSeen) {
+		a.report.LastSeen = r.LastSeen
+	}
+	a.lastReceived = now
+	a.dirty = a.dirty || n > 0
+}
+
+// A single timer flushes trailing updates even when a crash loop stops.
+// Expire by receipt time, never by a timestamp supplied by the sender.
+func (in *Ingester) sweep() {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	now := in.now()
+	for k, a := range in.alerts {
+		if !a.sending && now.Sub(a.lastReceived) >= incidentQuietPeriod {
+			delete(in.alerts, k)
+			continue
+		}
+		in.writeLocked(a, now)
+	}
+	if len(in.alerts) > 0 {
+		time.AfterFunc(time.Minute, in.sweep)
+	}
+}
+
+func (in *Ingester) writeLocked(a *incident, now time.Time) {
+	if !a.dirty || a.sending || now.Before(a.nextWrite) {
 		return
 	}
 	select {
@@ -150,37 +289,32 @@ func (in *Ingester) ForwardAsync(report Report) {
 	default:
 		return
 	}
+	a.sending, a.dirty = true, false
+	a.nextWrite = now.Add(updateInterval)
+	report, id := a.report, a.messageID
 	go func() {
 		defer func() { <-in.sem }()
 		ctx, cancel := context.WithTimeout(context.Background(), forwardTimeout)
 		defer cancel()
-		if err := postDiscordReport(ctx, in.client, in.webhookURL(), report); err != nil {
+		messageID, err := postDiscordReport(ctx, in.client, in.config.DiscordWebhookURL, id, report)
+		in.mu.Lock()
+		defer in.mu.Unlock()
+		a.sending = false
+		if err != nil {
 			log.Printf("diagnostics discord delivery failed: %v", err)
+			a.dirty = true
+			return
 		}
+		a.messageID = messageID
 	}()
 }
 
-func (in *Ingester) webhookURL() string {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return in.webhookURLLocked()
-}
-
-func (in *Ingester) webhookURLLocked() string {
-	return in.config.DiscordWebhookURL
-}
-
-func postDiscordReport(ctx context.Context, client *http.Client, webhookURL string, report Report) error {
-	if strings.TrimSpace(webhookURL) == "" {
-		return fmt.Errorf("diagnostics discord webhook is not configured")
-	}
-	body, err := FormatDiscordPayload(report)
+func postDiscordReport(ctx context.Context, client *http.Client, webhookURL, id string, report Report) (string, error) {
+	body, err := formatDiscordPayload(report, id == "")
 	if err != nil {
-		return err
+		return "", err
 	}
-	// The payload is already JSON-encoded; the shared sender performs the
-	// POST, the bounded drain, and the status check with the injected client.
-	return discordwebhook.SendBody(ctx, client, webhookURL, bytes.NewReader(body), "application/json")
+	return discordwebhook.WriteMessage(ctx, client, webhookURL, id, body)
 }
 
 type discordDiagnosticsPayload struct {
@@ -200,14 +334,34 @@ type discordDiagnosticsEmbedField struct {
 	Inline bool   `json:"inline,omitempty"`
 }
 
-// FormatDiscordPayload renders one accepted report as a Discord webhook
+// formatDiscordPayload renders one accepted report as a Discord webhook
 // payload. It is pure and bounded: every string is truncated to Discord's
 // limits, and only allowlisted report fields are rendered.
-func FormatDiscordPayload(report Report) ([]byte, error) {
+func formatDiscordPayload(report Report, create bool) ([]byte, error) {
+	title, advice := diagnosticAdvice(report)
+	description := "One installation reported this failure. " + advice
+	if !report.FirstSeen.IsZero() && !report.LastSeen.IsZero() {
+		description += fmt.Sprintf("\nFirst seen <t:%d:f> · Last seen <t:%d:R>", report.FirstSeen.Unix(), report.LastSeen.Unix())
+	}
+	payload := discordDiagnosticsPayload{
+		Embeds: []discordDiagnosticsEmbed{{
+			Title:       clip(title, discordTitleLimit),
+			Description: clip(description, discordDescriptionLimit),
+			Fields:      diagnosticFields(report),
+		}},
+	}
+	if create {
+		payload.Username = "OpenPost diagnostics"
+	}
+	return json.Marshal(payload)
+}
+
+func diagnosticFields(report Report) []discordDiagnosticsEmbedField {
 	fields := []discordDiagnosticsEmbedField{
-		{Name: "Surface", Value: clip(report.Surface, discordFieldLimit), Inline: true},
+		{Name: "Occurrences", Value: fmt.Sprint(max(report.OccurrenceCount, 1)), Inline: true},
 		{Name: "Operation", Value: clip(report.Operation, discordFieldLimit), Inline: true},
-		{Name: "Occurrences", Value: fmt.Sprintf("%d", max(report.OccurrenceCount, 1)), Inline: true},
+		{Name: "Error code", Value: report.ErrorCode, Inline: true},
+		{Name: "Surface", Value: report.Surface, Inline: true},
 	}
 	if report.ErrorKind != "" {
 		fields = append(fields, discordDiagnosticsEmbedField{Name: "Error kind", Value: clip(report.ErrorKind, discordFieldLimit), Inline: true})
@@ -259,26 +413,46 @@ func FormatDiscordPayload(report Report) ([]byte, error) {
 	fields = append(fields, discordDiagnosticsEmbedField{
 		Name: "Installation", Value: clip(report.InstallationID, discordFieldLimit), Inline: true,
 	})
-	payload := discordDiagnosticsPayload{
-		Username: "OpenPost diagnostics",
-		Embeds: []discordDiagnosticsEmbed{{
-			Title:       clip(report.ErrorCode, discordTitleLimit),
-			Description: clip(windowDescription(report), discordDescriptionLimit),
-		}},
-	}
-	payload.Embeds[0].Fields = fields
-	return json.Marshal(payload)
+	return fields
 }
 
-func windowDescription(report Report) string {
-	if report.FirstSeen.IsZero() || report.LastSeen.IsZero() {
-		return "Accepted diagnostic report."
+// Reports do not identify their operator or prove an outage on Hosted.
+func diagnosticAdvice(report Report) (string, string) {
+	if report.ErrorCode == CodeStartupFailed && report.Operation == "db_migrate" {
+		return "A database upgrade blocked startup", "Check the reported version for migration or import bugs. The exact error is in the installation’s startup logs."
 	}
-	return fmt.Sprintf(
-		"Accepted diagnostic report. First seen %s, last seen %s.",
-		report.FirstSeen.UTC().Format(time.RFC3339),
-		report.LastSeen.UTC().Format(time.RFC3339),
-	)
+	if report.ErrorCode == CodeStartupFailed && report.Operation == "db_init" {
+		return "OpenPost couldn’t initialize its database", "The operator should check the database connection and startup logs."
+	}
+	if report.ErrorCode == CodePublishFailed && strings.Contains(report.Operation, "webhook") {
+		return "A webhook job failed", "Check the event outcome before replaying it."
+	}
+	return adviceForCode(report.ErrorCode)
+}
+
+func adviceForCode(code string) (string, string) {
+	switch code {
+	case CodeStartupFailed:
+		return "OpenPost couldn’t start", "Check startup logs for the reported build."
+	case CodeAPI5xx, CodeHTTPStreamFailed:
+		return "A server request failed", "Check the route and status. Look for the same failure on the current release."
+	case CodeHTTPPanic, CodeWorkerPanic:
+		return "OpenPost hit an unexpected error", "Use the stack frames below to find the failing code in this build."
+	case CodePublishFailed:
+		return "A delivery job failed", "Check the destination before retrying to avoid duplicate delivery."
+	case CodeMediaFailed, CodeExportFailed:
+		return "Media processing failed", "Check the operation and file format on the reported build."
+	case CodeBrowserUncaught, CodeBrowserUnhandledRejection:
+		return "The web app hit an unexpected error", "Check the browser stack and try the same action on the current release."
+	case CodeProviderAuthExpired:
+		return "An account needs to reconnect", "The account owner can reconnect it. Investigate if many installations report this for the same provider."
+	case CodeProviderRateLimited:
+		return "A provider limited requests", "Check the provider’s limits if this keeps happening."
+	case CodeProviderOutage:
+		return "A provider request failed", "Check the provider’s status and network connectivity if it persists."
+	default:
+		return "A background job failed", "Check the operation and worker logs on the reported build."
+	}
 }
 
 func clip(value string, limit int) string {

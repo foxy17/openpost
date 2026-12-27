@@ -44,11 +44,11 @@ func (s *Service) Conversation(ctx context.Context, userID string, before int64)
 	const size = 50
 	page := FounderConversation{Messages: []FounderChatMessage{}}
 	err := s.db.NewRaw(`SELECT m.id::text AS id, m.from_founder, m.body AS text, m.created_at,
- m.has_screenshot,m.has_diagnostics, CASE WHEN m.discord_id IS NOT NULL THEN 'sent'
+ m.has_screenshot,m.has_diagnostics, CASE WHEN m.from_founder OR ? OR m.discord_id IS NOT NULL THEN 'sent'
  WHEN j.status IN ('pending','processing') THEN 'queued' ELSE 'failed' END AS status
  FROM founder_messages m LEFT JOIN jobs j ON j.id=m.job_id
  WHERE m.user_id=? AND (?=0 OR m.id<?)
- ORDER BY m.id DESC LIMIT ?`, userID, before, before, size+1).Scan(ctx, &page.Messages)
+ ORDER BY m.id DESC LIMIT ?`, s.config.OwnerInbox, userID, before, before, size+1).Scan(ctx, &page.Messages)
 	if len(page.Messages) > size {
 		page.HasOlder = true
 		page.Messages = page.Messages[:size]
@@ -73,15 +73,36 @@ var ErrChatConflict = errors.New("conversation destination or message changed")
 var ErrChatLimit = errors.New("too many messages")
 
 type delivery struct {
-	ID int64 `json:"id"`
+	ID             int64 `json:"id,omitempty"`
+	ConversationID int64 `json:"conversation_id,omitempty"`
+}
+
+// EnqueueSignup prepares an anonymous thread. The customer's name and
+// workspace only go to Discord when they choose to send a message.
+func (s *Service) EnqueueSignup(ctx context.Context, tx bun.Tx, userID string) error {
+	if !s.ChatEnabled() {
+		return nil
+	}
+	var item delivery
+	err := tx.NewRaw(`INSERT INTO founder_conversations(user_id,channel_id,founder_id)
+   SELECT id,?,? FROM users WHERE id=? AND email_verified_at IS NOT NULL
+   ON CONFLICT (user_id) DO UPDATE SET channel_id=excluded.channel_id,founder_id=excluded.founder_id
+   WHERE founder_conversations.channel_id='' AND founder_conversations.founder_id=''
+   RETURNING id`, s.chat.channelID, s.chat.founderID, userID).Scan(ctx, &item.ConversationID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	payload, _ := json.Marshal(item)
+	_, _, err = jobregistry.Enqueue(ctx, tx, jobregistry.Spec{Type: jobregistry.TypeFounderMessage, ID: uuid.NewString(), Payload: string(payload)})
+	return err
 }
 
 func (s *Service) EnqueueChat(ctx context.Context, key string, report Report) error {
-	if !s.ChatEnabled() {
-		return ErrChatConflict
-	}
-	if err := SanitizeReport(&report); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidReport, err)
+	if err := s.validateChatReport(&report); err != nil {
+		return err
 	}
 	body, err := json.Marshal(report)
 	if err != nil {
@@ -95,20 +116,11 @@ func (s *Service) EnqueueChat(ctx context.Context, key string, report Report) er
 		return err
 	}
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO founder_conversations(user_id,channel_id,founder_id) VALUES(?,?,?) ON CONFLICT DO NOTHING`, report.UserID, s.chat.channelID, s.chat.founderID)
-		if err != nil {
+		if err := s.lockConversation(ctx, tx, report.UserID, true); err != nil {
 			return err
-		}
-		var matches bool
-		err = tx.NewRaw(`SELECT channel_id=? AND founder_id=? FROM founder_conversations WHERE user_id=? FOR UPDATE`, s.chat.channelID, s.chat.founderID, report.UserID).Scan(ctx, &matches)
-		if err != nil {
-			return err
-		}
-		if !matches {
-			return ErrChatConflict
 		}
 		var previous string
-		err = tx.NewRaw(`SELECT request_hash FROM founder_messages WHERE user_id=? AND request_id=?`, report.UserID, key).Scan(ctx, &previous)
+		err := tx.NewRaw(`SELECT coalesce(request_hash,'') FROM founder_messages WHERE user_id=? AND request_id=?`, report.UserID, key).Scan(ctx, &previous)
 		if err == nil {
 			if previous != hash {
 				return ErrChatConflict
@@ -125,16 +137,19 @@ func (s *Service) EnqueueChat(ctx context.Context, key string, report Report) er
 		if !allowed {
 			return ErrChatLimit
 		}
+		if !s.ChatEnabled() {
+			_, err = tx.ExecContext(ctx, `INSERT INTO founder_messages(user_id,body,request_id,request_hash,created_at)
+    VALUES(?,?,?,?,clock_timestamp())`, report.UserID, report.Message, key, hash)
+			return err
+		}
 		jobID := uuid.NewString()
-		var item delivery
-		err = tx.NewRaw(`INSERT INTO founder_messages(user_id,body,request_id,request_hash,job_id,has_screenshot,has_diagnostics,pending_report)
- VALUES(?,?,?,?,?,?,?,?::jsonb) RETURNING id`, report.UserID, report.Message, key, hash, jobID, report.Screenshot != nil, report.Diagnostics != nil, string(pending)).Scan(ctx, &item.ID)
+		var id int64
+		err = tx.NewRaw(`INSERT INTO founder_messages(user_id,body,request_id,request_hash,job_id,has_screenshot,has_diagnostics,pending_report,created_at)
+ VALUES(?,?,?,?,?,?,?,?::jsonb,clock_timestamp()) RETURNING id`, report.UserID, report.Message, key, hash, jobID, report.Screenshot != nil, report.Diagnostics != nil, string(pending)).Scan(ctx, &id)
 		if err != nil {
 			return err
 		}
-		payload, _ := json.Marshal(item)
-		_, _, err = jobregistry.Enqueue(ctx, tx, jobregistry.Spec{Type: jobregistry.TypeFounderMessage, ID: jobID, Payload: string(payload)})
-		return err
+		return enqueueMirror(ctx, tx, jobID, id)
 	})
 }
 
@@ -143,26 +158,41 @@ func (s *Service) DeliverChat(ctx context.Context, payload string) error {
 		return ErrChatConflict
 	}
 	var item delivery
-	if json.Unmarshal([]byte(payload), &item) != nil || item.ID <= 0 {
+	if json.Unmarshal([]byte(payload), &item) != nil || (item.ID > 0) == (item.ConversationID > 0) {
 		return errors.New("invalid founder message job")
 	}
+	if item.ConversationID > 0 {
+		return s.openSignupThread(ctx, item.ConversationID)
+	}
+	return s.mirrorMessage(ctx, item.ID)
+}
+
+func (s *Service) mirrorMessage(ctx context.Context, id int64) error {
 	var pending string
-	err := s.db.NewRaw(`SELECT pending_report::text FROM founder_messages WHERE id=? AND pending_report IS NOT NULL`, item.ID).Scan(ctx, &pending)
+	var founder bool
+	var report Report
+	err := s.db.NewRaw(`SELECT user_id,from_founder,body,coalesce(pending_report::text,'')
+  FROM founder_messages WHERE id=? AND discord_id IS NULL AND job_id IS NOT NULL
+  AND (from_founder OR pending_report IS NOT NULL)`, id).Scan(ctx, &report.UserID, &founder, &report.Message, &pending)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	var report Report
-	if json.Unmarshal([]byte(pending), &report) != nil {
-		return ErrInvalidReport
+	if founder {
+		// Outreach does not grant consent to share a customer's profile with Discord.
+		report.Category = "Founder reply"
+	} else {
+		if json.Unmarshal([]byte(pending), &report) != nil {
+			return ErrInvalidReport
+		}
+		report.sender, err = s.readSender(ctx, report)
+		if err != nil {
+			return err
+		}
 	}
-	report.sender, err = s.readSender(ctx, report)
-	if err != nil {
-		return err
-	}
-	conversation, thread, err := s.ensureStarter(ctx, report)
+	conversation, thread, err := s.ensureStarter(ctx, report.UserID, report.sender)
 	if err != nil {
 		return err
 	}
@@ -171,7 +201,7 @@ func (s *Service) DeliverChat(ctx context.Context, payload string) error {
 		err := tx.NewRaw(`SELECT c.thread_ready, m.discord_id IS NOT NULL
             FROM founder_conversations c JOIN founder_messages m ON m.user_id = c.user_id
             WHERE c.id = ? AND c.thread_id = ? AND m.id = ?
-            FOR UPDATE OF c, m`, conversation, thread, item.ID).Scan(ctx, &ready, &sent)
+            FOR UPDATE OF c, m`, conversation, thread, id).Scan(ctx, &ready, &sent)
 		if err != nil || sent {
 			return err
 		}
@@ -180,11 +210,11 @@ func (s *Service) DeliverChat(ctx context.Context, payload string) error {
 				return err
 			}
 		}
-		discordID, err := s.chat.Send(ctx, thread, "fm-"+strconv.FormatInt(item.ID, 10), report)
+		discordID, err := s.chat.Send(ctx, thread, "fm-"+strconv.FormatInt(id, 10), report)
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE founder_messages SET discord_id=?,pending_report=NULL WHERE id=?`, discordID, item.ID)
+		_, err = tx.ExecContext(ctx, `UPDATE founder_messages SET discord_id=?,pending_report=NULL WHERE id=?`, discordID, id)
 		if err != nil {
 			return err
 		}
@@ -195,18 +225,18 @@ func (s *Service) DeliverChat(ctx context.Context, payload string) error {
 
 // Save the starter before creating its thread. Discord assigns both the same
 // ID, so a failed delivery can resume without opening another conversation.
-func (s *Service) ensureStarter(ctx context.Context, report Report) (int64, string, error) {
+func (s *Service) ensureStarter(ctx context.Context, userID string, person sender) (int64, string, error) {
 	var conversation int64
 	var thread string
 	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		err := tx.NewRaw(`SELECT id,coalesce(thread_id,'') FROM founder_conversations WHERE user_id=? AND channel_id=? AND founder_id=? FOR UPDATE`, report.UserID, s.chat.channelID, s.chat.founderID).Scan(ctx, &conversation, &thread)
+		err := tx.NewRaw(`SELECT id,coalesce(thread_id,'') FROM founder_conversations WHERE user_id=? AND channel_id=? AND founder_id=? FOR UPDATE`, userID, s.chat.channelID, s.chat.founderID).Scan(ctx, &conversation, &thread)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrChatConflict
 		}
 		if err != nil || thread != "" {
 			return err
 		}
-		thread, err = s.chat.Start(ctx, fmt.Sprintf("fc-%d", conversation), chatTopic(conversation, report.sender))
+		thread, err = s.chat.Start(ctx, fmt.Sprintf("fc-%d", conversation), chatTopic(conversation, person))
 		if err != nil {
 			return err
 		}
@@ -214,6 +244,33 @@ func (s *Service) ensureStarter(ctx context.Context, report Report) (int64, stri
 		return err
 	})
 	return conversation, thread, err
+}
+
+func (s *Service) openSignupThread(ctx context.Context, id int64) error {
+	var userID string
+	err := s.db.NewRaw(`SELECT user_id FROM founder_conversations WHERE id=? AND NOT thread_ready`, id).Scan(ctx, &userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	person := sender{name: "New signup"}
+	conversation, thread, err := s.ensureStarter(ctx, userID, person)
+	if err != nil {
+		return err
+	}
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		var ready bool
+		if err := tx.NewRaw(`SELECT thread_ready FROM founder_conversations WHERE id=? AND thread_id=? FOR UPDATE`, conversation, thread).Scan(ctx, &ready); err != nil || ready {
+			return err
+		}
+		if err := s.chat.Thread(ctx, thread, chatTopic(conversation, person)); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE founder_conversations SET thread_ready=true, next_sync_at=now() WHERE id=?`, conversation)
+		return err
+	})
 }
 
 type chatPoll struct {
@@ -282,10 +339,16 @@ func (s *Service) syncThread(ctx context.Context, p chatPoll) error {
 		}
 		var last int64
 		for _, reply := range replies {
-			if err := tx.NewRaw(`INSERT INTO founder_messages(user_id,from_founder,body,created_at,discord_id)
- VALUES(?,true,?,?,?) RETURNING id`, p.UserID, reply.Text, reply.CreatedAt, reply.ID).Scan(ctx, &last); err != nil {
+			var id int64
+			err := tx.NewRaw(`INSERT INTO founder_messages(user_id,from_founder,body,created_at,discord_id)
+ VALUES(?,true,?,?,?) ON CONFLICT(discord_id) DO NOTHING RETURNING id`, p.UserID, reply.Text, reply.CreatedAt, reply.ID).Scan(ctx, &id)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
 				return err
 			}
+			last = id
 		}
 		if last != 0 {
 			_, err = tx.ExecContext(ctx, `UPDATE founder_conversations SET last_reply=? WHERE thread_id=?`, last, p.ThreadID)
@@ -295,3 +358,16 @@ func (s *Service) syncThread(ctx context.Context, p chatPoll) error {
 }
 
 func (s *Service) ChatHosted() bool { return s != nil && s.config.Hosted }
+
+func (s *Service) validateChatReport(report *Report) error {
+	if !s.ChatHosted() || (!s.ChatEnabled() && !s.config.OwnerInbox) {
+		return ErrChatConflict
+	}
+	if !s.ChatEnabled() && (report.Screenshot != nil || report.Diagnostics != nil) {
+		return fmt.Errorf("%w: attachments are unavailable", ErrInvalidReport)
+	}
+	if err := SanitizeReport(report); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidReport, err)
+	}
+	return nil
+}
