@@ -8,6 +8,7 @@ The `custom` branch is the latest OpenPost release plus these changes:
 - Workflow AI decisions and routers can set a timeout (up to 150 seconds).
 - Workflow HTTP steps can wait up to 300 seconds.
 - Instagram photos, carousels and Reels can carry a caption poll when the account is connected through Facebook Login.
+- When YouTube refuses a custom thumbnail because the channel is not phone-verified, the post counts as published with a warning, and its playlist, translations and captions are still added.
 - The account menu links to this source code.
 
 ## Daily updates

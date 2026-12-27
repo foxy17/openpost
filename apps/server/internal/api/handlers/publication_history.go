@@ -335,6 +335,9 @@ func sanitizedLifecycleEvent(
 		}
 		if eventType == lifecycle.EventVideoCoverFailed {
 			response.Error.Message = "Open the video on Facebook to change its cover."
+			if rendition.Platform == "youtube" {
+				response.Error.Message = "YouTube only accepts custom thumbnails from phone-verified channels. Verify at youtube.com/verify, then set the thumbnail in YouTube Studio."
+			}
 		} else if eventType == lifecycle.EventCaptionPollFailed {
 			response.Error.Message = "Instagram could not add the poll. A poll can't be added to a live post."
 		} else if lifecycleFailureMatchesCurrent(rendition, delivery, response.Error, response.Superseded) {

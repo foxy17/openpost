@@ -22,6 +22,7 @@ import (
 	"github.com/openpost/backend/internal/platform"
 	"github.com/openpost/backend/internal/posttext"
 	"github.com/openpost/backend/internal/providerlimits"
+	"github.com/openpost/backend/internal/services/lifecycle"
 	"github.com/openpost/backend/internal/services/mediastore"
 	"github.com/openpost/backend/internal/services/outgoing"
 	"github.com/openpost/backend/internal/services/providerwrite"
@@ -213,8 +214,16 @@ func (s *Service) resumablePlatformMediaID(
 		state.TotalBytes = media.Size
 	}
 	checkpoint := func(next platform.ResumableMediaUploadState) error {
+		refused := next.ThumbnailRejected && !state.ThumbnailRejected
 		state = next
-		return s.saveRenditionMediaDelivery(ctx, target, media.ID, next, "")
+		if err := s.saveRenditionMediaDelivery(ctx, target, media.ID, next, ""); err != nil {
+			return err
+		}
+		if refused {
+			s.recordPublicationLifecycleEvent(ctx, target.publication.WorkspaceID, target.publication.ID, target.rendition.ID,
+				lifecycle.EventVideoCoverFailed, lifecycle.StatusFailed, "The network refused the custom thumbnail", map[string]any{"platform": account.Platform})
+		}
+		return nil
 	}
 	req, closeReaders, err := s.renditionUploadRequest(ctx, target.publication.WorkspaceID, target.rendition, media, settings, false)
 	if err != nil {

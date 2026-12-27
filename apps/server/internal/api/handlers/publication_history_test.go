@@ -82,6 +82,15 @@ func TestPublicationHistoryVideoCoverFailure(t *testing.T) {
 	require.False(t, response.Error.Retryable)
 }
 
+func TestPublicationHistoryYouTubeCoverFailureNamesYouTube(t *testing.T) {
+	event := models.PublicationLifecycleEvent{Type: lifecycle.EventVideoCoverFailed, Status: lifecycle.StatusFailed}
+	r := models.Rendition{ID: "short", Platform: "youtube", Status: models.RenditionStatusPublished}
+	response := sanitizedLifecycleEvent(event, nil, publicationHistoryAuthorization{}, r, models.SocialAccount{}, models.ProviderDelivery{})
+	require.NotNil(t, response.Error)
+	require.Contains(t, response.Error.Message, "youtube.com/verify")
+	require.NotContains(t, response.Error.Message, "Facebook")
+}
+
 func TestPublicationHistoryCaptionPollFailure(t *testing.T) {
 	event := models.PublicationLifecycleEvent{Type: lifecycle.EventCaptionPollFailed, Status: lifecycle.StatusFailed}
 	r := models.Rendition{ID: "reel", Platform: "instagram", Status: models.RenditionStatusPublished}

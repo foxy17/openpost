@@ -623,6 +623,9 @@ type ResumableMediaUploadState struct {
 	LastCheckedAt       time.Time
 	Status              MediaUploadStatus
 	RetryClassification MediaRetryClassification
+	// ThumbnailRejected reports that the provider kept the video but refused its
+	// custom thumbnail. It is a warning, not a failed upload.
+	ThumbnailRejected bool
 }
 
 type MediaUploadCheckpoint func(state ResumableMediaUploadState) error

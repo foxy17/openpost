@@ -411,6 +411,7 @@ func (y *YouTubeAdapter) UploadMediaWithMetadata(ctx context.Context, accessToke
 type youtubeResumableUploadState struct {
 	SessionURL           string `json:"session_url"`
 	ThumbnailApplied     bool   `json:"thumbnail_applied,omitempty"`
+	ThumbnailRejected    bool   `json:"thumbnail_rejected,omitempty"`
 	PlaylistApplied      bool   `json:"playlist_applied,omitempty"`
 	CaptionApplied       bool   `json:"caption_applied,omitempty"`
 	LocalizationsApplied bool   `json:"localizations_applied,omitempty"`
@@ -638,16 +639,21 @@ func (y *YouTubeAdapter) finalizeYouTubeUpload(
 	state *ResumableMediaUploadState,
 	checkpoint MediaUploadCheckpoint,
 ) error {
-	if req.ThumbnailReader != nil && !providerState.ThumbnailApplied {
+	if req.ThumbnailReader != nil && !providerState.ThumbnailApplied && !providerState.ThumbnailRejected {
 		if isYouTubeShortUpload(req) {
 			if err := y.waitForYouTubeShortProcessing(ctx, accessToken, videoID); err != nil {
 				return err
 			}
 		}
-		if err := y.setYouTubeThumbnail(ctx, accessToken, videoID, req); err != nil {
+		err := y.setYouTubeThumbnail(ctx, accessToken, videoID, req)
+		// The video is already live, and retrying cannot verify the channel.
+		// Finish the remaining steps and leave a warning instead.
+		rejected := youtubeThumbnailRefused(err)
+		if err != nil && !rejected {
 			return err
 		}
-		providerState.ThumbnailApplied = true
+		providerState.ThumbnailApplied, providerState.ThumbnailRejected = !rejected, rejected
+		state.ThumbnailRejected = rejected
 		if err := checkpointYouTubeProviderState(state, *providerState, checkpoint); err != nil {
 			return err
 		}
@@ -877,6 +883,13 @@ func youtubeErrorDetail(body []byte) (string, string) {
 	return strings.TrimSpace(payload.Error.Errors[0].Reason), strings.TrimSpace(payload.Error.Errors[0].Domain)
 }
 
+const youtubeThumbnailVerificationCode = "youtube:thumbnail_channel_verification_required"
+
+func youtubeThumbnailRefused(err error) bool {
+	var providerErr *HTTPError
+	return errors.As(err, &providerErr) && providerErr.Code == youtubeThumbnailVerificationCode
+}
+
 func (y *YouTubeAdapter) setYouTubeThumbnail(ctx context.Context, accessToken, videoID string, req UploadMediaRequest) error {
 	if err := checkUploadWrite(ctx, req); err != nil {
 		return err
@@ -903,8 +916,9 @@ func (y *YouTubeAdapter) setYouTubeThumbnail(ctx context.Context, accessToken, v
 	}
 	if resp.statusCode < 200 || resp.statusCode >= 300 {
 		_, domain := youtubeErrorDetail(resp.body)
-		if domain == "youtube.thumbnail" {
-			return &HTTPError{StatusCode: resp.statusCode, Code: "youtube:thumbnail_channel_verification_required"}
+		// Bad images and rate limits share this domain with other statuses.
+		if domain == "youtube.thumbnail" && resp.statusCode == http.StatusForbidden {
+			return &HTTPError{StatusCode: resp.statusCode, Code: youtubeThumbnailVerificationCode}
 		}
 	}
 	return youtubeAPIError(resp)
