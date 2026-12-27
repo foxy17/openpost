@@ -1,15 +1,18 @@
 <script lang="ts">
-	import { z } from 'zod';
 	import { resolveAppPath } from '#lib/app-path.ts';
 	import { savedLink } from './save-idea';
+	import { costSummary, stepUsage } from './ai-cost';
 	import type { SocialAccount } from '#lib/api/client.ts';
 	import { untrack } from 'svelte';
 	import { createQuery } from '@tanstack/svelte-query';
 	import {
+		addAICalls,
+		workflowMonthAICostQueryOptions,
 		workflowQueryOptions,
 		workflowRunQueryOptions,
 		openPostQueryKeys,
-		scratchpadKey
+		scratchpadKey,
+		workflowQueryKeys
 	} from '@openpost/query-catalog';
 	import { queryClient } from '#lib/query/client.ts';
 	import { ui } from '#lib/stores/ui.svelte.ts';
@@ -60,7 +63,6 @@
 		/** Opens a run this inspector started by retrying. */
 		onrun?: (id: string) => void;
 	} = $props();
-	const usageSchema = z.object({ total_tokens: z.number(), cost_usd: z.number().nullish() });
 	const canAdmin = $derived(workspaceCtx.currentWorkspace?.role === 'admin');
 	const runQuery = createQuery(() => ({
 		...workflowRunQueryOptions(workflowQueryAPI, workspaceID, runID),
@@ -68,6 +70,12 @@
 			query.state.data && runFinished(query.state.data.state) ? false : 3000
 	}));
 	const run = $derived(runQuery.data);
+	const monthCost = createQuery(() => ({
+		...workflowMonthAICostQueryOptions(workflowQueryAPI, workspaceID, run?.workflow_id ?? ''),
+		enabled: Boolean(run?.ai_calls?.length)
+	}));
+	const cost = $derived(costSummary(run?.ai_calls ? addAICalls(run.ai_calls) : undefined));
+	const month = $derived(costSummary(monthCost.data));
 	let refreshedRun = '';
 	$effect(() => {
 		if (
@@ -87,6 +95,9 @@
 			});
 			ui.invalidatePublications({ workspaceId: workspaceID });
 			void queryClient.invalidateQueries({ queryKey: scratchpadKey(workspaceID) });
+			void queryClient.invalidateQueries({
+				queryKey: workflowQueryKeys.monthAICost(workspaceID, run.workflow_id)
+			});
 		});
 	});
 	const approval = $derived(
@@ -219,6 +230,11 @@
 						.filter(Boolean)
 						.join(' · ')}
 				</p>
+				{#if cost}<p class="mt-1 text-xs text-muted-foreground">
+						{m.workflows_cost_run({ cost })}{#if month}<br />{m.workflows_cost_month({
+								cost: month
+							})}{/if}
+					</p>{/if}
 			</div>
 			<div class="flex flex-wrap gap-2">
 				{#if ['queued', 'running', 'waiting', 'awaiting_approval'].includes(run.state)}<Button
@@ -269,7 +285,7 @@
 		{#if run.steps?.length}<div class="divide-y border-y">
 				{#each run.steps as step (`${step.step_id}#${step.round ?? 0}`)}
 					{@const entry = actions[step.kind as keyof typeof actions]}
-					{@const usage = usageSchema.safeParse(step.output?.usage)}
+					{@const usage = stepUsage(run, step)}
 					{@const link = savedLink(step)}
 					<div class="flex gap-3 py-2">
 						<span class="mt-1.5"
@@ -307,12 +323,7 @@
 										step={findStep(run.definition.steps, step.step_id)}
 										output={step.output}
 									/>{/if}
-								{#if usage.success}<p class="mt-2 text-xs text-muted-foreground">
-										{m.workflows_usage_tokens({
-											count: usage.data.total_tokens
-										})}{#if usage.data.cost_usd != null}
-											· {m.workflows_usage_cost({ amount: usage.data.cost_usd.toFixed(6) })}{/if}
-									</p>{/if}
+								{#if usage}<p class="mt-2 text-xs text-muted-foreground">{usage}</p>{/if}
 								{#if step.error && step.error !== run.error}<p
 										class="mt-3 text-sm text-destructive"
 									>

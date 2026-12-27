@@ -5971,7 +5971,6 @@
 	"workflows_curl_unsupported": "未対応のcURLオプションです：{flag}",
 	"workflows_curl_invalid": "HTTPまたはHTTPSのURLを含むcURLリクエストを1つ入力してください。",
 	"workflows_usage_tokens": "{count}トークン",
-	"workflows_usage_cost": "報告された費用：${amount}",
 	"workflows_test_data": "テストデータ",
 	"workflows_trigger": "トリガー",
 	"workflows_sample_json": "入力サンプル（JSON）",

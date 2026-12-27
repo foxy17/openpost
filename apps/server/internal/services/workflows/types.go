@@ -163,22 +163,23 @@ type WorkflowSaveRequest struct {
 }
 
 type WorkflowRun struct {
-	ID               string         `json:"id"`
-	WorkflowID       string         `json:"workflow_id"`
-	WorkspaceID      string         `json:"workspace_id"`
-	WorkflowName     string         `json:"workflow_name"`
-	WorkflowRevision int            `json:"workflow_revision"`
-	Mode             string         `json:"mode"`
-	State            string         `json:"state"`
-	Revision         int            `json:"revision"`
-	Definition       Definition     `json:"definition"`
-	Source           map[string]any `json:"source"`
-	Steps            []StepResult   `json:"steps"`
-	CurrentStepID    string         `json:"current_step_id,omitempty"`
-	Error            string         `json:"error,omitempty"`
-	WakeAt           *time.Time     `json:"wake_at,omitempty"`
-	CreatedAt        time.Time      `json:"created_at"`
-	UpdatedAt        time.Time      `json:"updated_at"`
+	ID               string           `json:"id"`
+	WorkflowID       string           `json:"workflow_id"`
+	WorkspaceID      string           `json:"workspace_id"`
+	WorkflowName     string           `json:"workflow_name"`
+	WorkflowRevision int              `json:"workflow_revision"`
+	Mode             string           `json:"mode"`
+	State            string           `json:"state"`
+	Revision         int              `json:"revision"`
+	Definition       Definition       `json:"definition"`
+	Source           map[string]any   `json:"source"`
+	Steps            []StepResult     `json:"steps"`
+	AICalls          []WorkflowAICall `json:"ai_calls" doc:"The paid calls of this run. Null where only its state was read."`
+	CurrentStepID    string           `json:"current_step_id,omitempty"`
+	Error            string           `json:"error,omitempty"`
+	WakeAt           *time.Time       `json:"wake_at,omitempty"`
+	CreatedAt        time.Time        `json:"created_at"`
+	UpdatedAt        time.Time        `json:"updated_at"`
 }
 
 type WorkflowStepResult struct {

@@ -76,7 +76,8 @@ beforeEach(() => {
 		mode: 'preview',
 		state: 'succeeded',
 		source: {},
-		steps: []
+		steps: [],
+		ai_calls: null
 	};
 	// SAFETY: This public transport fixture returns the declared run or workflow-run list; no other GET is used by these cases.
 	vi.spyOn(client, 'GET').mockImplementation(

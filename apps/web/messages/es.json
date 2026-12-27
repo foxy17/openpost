@@ -5971,7 +5971,6 @@
 	"workflows_curl_unsupported": "Opción de cURL no compatible: {flag}",
 	"workflows_curl_invalid": "Introduce una sola solicitud cURL con una URL HTTP o HTTPS.",
 	"workflows_usage_tokens": "{count} tokens",
-	"workflows_usage_cost": "Coste indicado: {amount} $",
 	"workflows_test_data": "Datos de prueba",
 	"workflows_trigger": "Disparador",
 	"workflows_sample_json": "Entrada de ejemplo (JSON)",

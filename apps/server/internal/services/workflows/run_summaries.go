@@ -27,6 +27,7 @@ type WorkflowRunSummary struct {
 	WakeAt           *time.Time            `json:"wake_at,omitempty"`
 	CreatedAt        time.Time             `json:"created_at"`
 	UpdatedAt        time.Time             `json:"updated_at"`
+	AICost           *WorkflowAICost       `json:"ai_cost,omitempty"`
 }
 
 type WorkflowStepSummary struct {
@@ -47,9 +48,17 @@ func (s *Service) RunSummaries(ctx context.Context, actor workspaceaccess.ActorF
 	if err != nil {
 		return nil, err
 	}
+	ids := make([]string, len(records))
+	for i, record := range records {
+		ids[i] = record.ID
+	}
+	costs, err := s.runAICosts(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	result := make([]WorkflowRunSummary, 0, len(records))
 	for _, record := range records {
-		run := WorkflowRunSummary{ID: record.ID, WorkflowID: record.WorkflowID, WorkspaceID: record.WorkspaceID, WorkflowName: record.WorkflowName, WorkflowRevision: record.WorkflowRevision, Mode: record.Mode, State: record.State, Revision: record.Revision, CurrentStepID: record.CurrentStepID, Error: record.Error, WakeAt: record.WakeAt, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt}
+		run := WorkflowRunSummary{ID: record.ID, WorkflowID: record.WorkflowID, WorkspaceID: record.WorkspaceID, WorkflowName: record.WorkflowName, WorkflowRevision: record.WorkflowRevision, Mode: record.Mode, State: record.State, Revision: record.Revision, CurrentStepID: record.CurrentStepID, Error: record.Error, WakeAt: record.WakeAt, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt, AICost: new(costs[record.ID])}
 		if err := json.Unmarshal([]byte(record.DefinitionJSON), &run.Definition); err != nil {
 			return nil, fmt.Errorf("decode workflow run definition: %w", err)
 		}

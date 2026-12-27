@@ -152,7 +152,14 @@ func (s *Service) GetRun(ctx context.Context, actor workspaceaccess.ActorFacts, 
 	if err != nil {
 		return Run{}, err
 	}
-	return decodeRun(record)
+	run, err := decodeRun(record)
+	if err != nil {
+		return Run{}, err
+	}
+	if run.AICalls, err = s.runAICalls(ctx, record.ID); err != nil {
+		return Run{}, err
+	}
+	return run, nil
 }
 
 func (s *Service) loadRun(ctx context.Context, workspaceID, id string) (runRecord, error) {

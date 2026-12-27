@@ -5971,7 +5971,6 @@
 	"workflows_curl_unsupported": "지원하지 않는 cURL 옵션입니다: {flag}",
 	"workflows_curl_invalid": "HTTP 또는 HTTPS URL을 포함한 cURL 요청 하나를 입력하세요.",
 	"workflows_usage_tokens": "{count}토큰",
-	"workflows_usage_cost": "보고된 비용: ${amount}",
 	"workflows_test_data": "테스트 데이터",
 	"workflows_trigger": "트리거",
 	"workflows_sample_json": "입력 예시(JSON)",

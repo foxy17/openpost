@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/openpost/backend/internal/idempotency"
 	"github.com/openpost/backend/internal/netguard"
+	"github.com/openpost/backend/internal/services/aiprices"
 	servicecrypto "github.com/openpost/backend/internal/services/crypto"
 	"github.com/openpost/backend/internal/services/notifications"
 	"github.com/openpost/backend/internal/services/organizationguard"
@@ -38,13 +39,14 @@ type Service struct {
 	urlPolicy      netguard.URLPolicy
 	client         *http.Client
 	notifications  *notifications.Service
+	prices         *aiprices.Service
 }
 
 func NewService(db *bun.DB, actions Actions, encryptor *servicecrypto.TokenEncryptor) *Service {
 	policy := netguard.URLPolicy{Label: "workflow source", AllowedSchemes: []string{"https", "http"}}
 	return &Service{
 		aiEnabled: true, aiMonthlyCalls: 1000, db: db, actions: actions, encryptor: encryptor,
-		urlPolicy: policy, client: netguard.NewHTTPClient(25*time.Second, policy),
+		urlPolicy: policy, client: netguard.NewHTTPClient(25*time.Second, policy), prices: aiprices.New(db),
 	}
 }
 

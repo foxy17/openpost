@@ -5971,7 +5971,6 @@
 	"workflows_curl_unsupported": "不支持的 cURL 选项：{flag}",
 	"workflows_curl_invalid": "请输入一条包含 HTTP 或 HTTPS URL 的 cURL 请求。",
 	"workflows_usage_tokens": "{count} 个令牌",
-	"workflows_usage_cost": "报告费用：${amount}",
 	"workflows_test_data": "测试数据",
 	"workflows_trigger": "触发器",
 	"workflows_sample_json": "示例输入（JSON）",

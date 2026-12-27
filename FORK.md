@@ -9,6 +9,7 @@ The `custom` branch is the latest OpenPost release plus these changes:
 - Workflow HTTP steps can wait up to 300 seconds.
 - A Repeat step runs other steps again until a check passes, for up to five rounds (`repeat*.go`, `repeat*.ts`, `repeat-fields.svelte`, `redo-fields.svelte`).
 - A Save idea step keeps a result on the Ideas page, where Videos lists scripts apart from notes (`workflow_ideas.go`, `save-idea.ts`, `save-target.svelte`).
+- Workflow AI calls get an estimated cost from public list prices, fetched daily from models.dev, or from your own prices (`aiprices/`, `ai_cost.go`, `AIPrices.svelte`).
 - Instagram photos, carousels and Reels can carry a caption poll when the account is connected through Facebook Login.
 - When YouTube refuses a custom thumbnail because the channel is not phone-verified, the post counts as published with a warning, and its playlist, translations and captions are still added.
 - The account menu links to this source code.

@@ -5971,7 +5971,6 @@
 	"workflows_curl_unsupported": "Desteklenmeyen cURL seçeneği: {flag}",
 	"workflows_curl_invalid": "HTTP veya HTTPS URL’si içeren tek bir cURL isteği girin.",
 	"workflows_usage_tokens": "{count} token",
-	"workflows_usage_cost": "Bildirilen maliyet: {amount} $",
 	"workflows_test_data": "Test verileri",
 	"workflows_trigger": "Tetikleyici",
 	"workflows_sample_json": "Örnek girdi (JSON)",

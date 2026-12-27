@@ -6035,7 +6035,6 @@
 	"workflows_curl_unsupported": "خيار cURL غير مدعوم: {flag}",
 	"workflows_curl_invalid": "أدخل طلب cURL واحدًا يحتوي على عنوان URL بصيغة HTTP أو HTTPS.",
 	"workflows_usage_tokens": "الرموز: {count}",
-	"workflows_usage_cost": "التكلفة المُبلَّغ عنها: ${amount}",
 	"workflows_test_data": "بيانات الاختبار",
 	"workflows_trigger": "المشغّل",
 	"workflows_sample_json": "مثال للمدخلات (JSON)",

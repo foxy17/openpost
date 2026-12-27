@@ -6021,7 +6021,6 @@
 	"workflows_curl_unsupported": "Неподдерживаемый параметр cURL: {flag}",
 	"workflows_curl_invalid": "Введите один запрос cURL с URL HTTP или HTTPS.",
 	"workflows_usage_tokens": "Токенов: {count}",
-	"workflows_usage_cost": "Заявленная стоимость: ${amount}",
 	"workflows_test_data": "Тестовые данные",
 	"workflows_trigger": "Триггер",
 	"workflows_sample_json": "Пример входных данных (JSON)",

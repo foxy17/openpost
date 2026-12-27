@@ -81,6 +81,7 @@ func (o *OpenRouter) completionUsage(model string, costs openRouterCompletionUsa
 	u := openRouterUsage(costs)
 	if o.direct {
 		u.CostUSD = lunaCost(model, u.InputTokens, u.OutputTokens, costs.Details, 0, false)
+		u.CostEstimated = u.CostUSD != nil
 	}
 	return u
 }
@@ -93,9 +94,10 @@ type directUsage struct {
 }
 
 func (u directUsage) usage(model string, searches int, decisions bool) DecisionUsage {
-	result := DecisionUsage{InputTokens: u.Input, OutputTokens: u.Output, TotalTokens: u.Total}
+	result := DecisionUsage{InputTokens: u.Input, OutputTokens: u.Output, TotalTokens: u.Total, CachedTokens: u.Details.Read, CacheWriteTokens: u.Details.Write}
 	if u.Input != nil && (decisions || u.Output != nil) {
 		result.CostUSD = lunaCost(model, *u.Input, result.ToUsage().OutputTokens, u.Details, searches, decisions)
+		result.CostEstimated = result.CostUSD != nil
 	}
 	return result
 }

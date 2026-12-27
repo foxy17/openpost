@@ -121,7 +121,12 @@ type Usage struct {
 	InputTokens  int64
 	OutputTokens int64
 	TotalTokens  int64
-	CostUSD      *float64
+	// Both cache counters are part of InputTokens.
+	CachedTokens     int64
+	CacheWriteTokens int64
+	CostUSD          *float64
+	// CostEstimated marks a CostUSD worked out from list prices.
+	CostEstimated bool
 }
 
 type GenerateResult struct {

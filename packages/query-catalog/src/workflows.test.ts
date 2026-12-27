@@ -23,6 +23,7 @@ function run(revision: number, state: string): WorkflowRun {
     definition: { schema: 1, source: { kind: "manual" }, steps: [] },
     source: {},
     steps: [],
+    ai_calls: null,
     created_at: "2026-10-02T00:00:00Z",
     updated_at: "2026-10-02T00:01:00Z",
   };
@@ -70,6 +71,52 @@ it("reconciles selected run revisions into both owning lists without changing an
     staleTime: 0,
   });
   expect(client.getQueryData(workflowList)).toEqual([running]);
+  client.clear();
+});
+it("keeps rounds and costs when a run updates its list entry", async () => {
+  const client = new QueryClient();
+  const key = workflowQueryKeys.runSummaries("workspace-a", "workflow");
+  const call = {
+    step_id: "check",
+    round: 2,
+    model: "m",
+    state: "succeeded",
+    input_tokens: 10,
+    output_tokens: 5,
+    cached_tokens: 0,
+    cost_usd: 0.25,
+    cost_source: "estimated" as const,
+  };
+  const step = {
+    step_id: "check",
+    round: 2,
+    kind: "ai_text",
+    name: "Check",
+    state: "succeeded",
+    inputs: {},
+    output: {},
+    started_at: "2026-10-02T00:00:00Z",
+  };
+  const { ai_calls: _calls, source: _source, ...listed } = run(1, "running");
+  client.setQueryData<WorkflowRunSummary[]>(key, [listed]);
+  const calls = [call, { ...call, cost_usd: undefined, cost_source: "" as const }];
+  const transport = api({ ...run(2, "running"), steps: [step], ai_calls: calls });
+  const read = () =>
+    client.fetchQuery({
+      ...workflowRunQueryOptions(transport, "workspace-a", "run"),
+      staleTime: 0,
+    });
+  await read();
+  const cost = { calls: 2, unpriced: 1, estimated: true, cost_usd: 0.25 };
+  expect(client.getQueryData<WorkflowRunSummary[]>(key)).toMatchObject([
+    { steps: [{ step_id: "check", state: "succeeded", round: 2 }], ai_cost: cost },
+  ]);
+  // Answers that only carry the state must not wipe a known cost.
+  vi.mocked(transport.run).mockResolvedValue(run(3, "cancelled"));
+  expect((await read()).ai_calls).toEqual(calls);
+  expect(client.getQueryData<WorkflowRunSummary[]>(key)).toMatchObject([
+    { state: "cancelled", ai_cost: cost },
+  ]);
   client.clear();
 });
 it("does not regress newer detail from a late list but accepts a newer authoritative list", async () => {
