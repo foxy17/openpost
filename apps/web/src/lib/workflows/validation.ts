@@ -3,7 +3,8 @@ import { referenceTokens, referenceParts } from './reference-path';
 /* oxlint-disable anti-slop/no-runtime-typeof -- This form validator checks arbitrary user-authored JSON literals before publishing or testing a workflow. */
 import type { Definition, Value, WorkflowData } from './api';
 import { createAvailableReferences } from './catalog';
-import { stepFields, type FieldSpec, type Reference } from './fields';
+import { comparisonFields, stepFields, type FieldSpec, type Reference } from './fields';
+import { canRepeatKind, enclosingRepeat, redoReferences, repeatIssues } from './repeat';
 import { m } from '#lib/paraglide/messages.js';
 export type Issue = { node: string; field: string; message: string };
 export function referenceExists(reference: string, references: Reference[]): boolean {
@@ -153,7 +154,18 @@ export function workflowIssues(definition: Definition, sourceData?: WorkflowData
 			const message = draftDestinationIssue(step.inputs ?? {});
 			if (message) issues.push({ node: step.id, field: 'account_ids', message });
 		}
-		for (const field of stepFields(step.kind, step.inputs)) {
+		for (const issue of repeatIssues(step, references)) issues.push({ node: step.id, ...issue });
+		const repeat = enclosingRepeat(definition.steps, step.id);
+		if (repeat && !canRepeatKind(step.kind))
+			issues.push({ node: step.id, field: '', message: m.workflows_repeat_not_allowed() });
+		if (repeat && step.redo_when) {
+			const lastRound = redoReferences(repeat, references);
+			for (const field of comparisonFields()) {
+				const message = fieldIssue(field, step.redo_when[field.key], lastRound);
+				if (message) issues.push({ node: step.id, field: `redo-${field.key}`, message });
+			}
+		}
+		for (const field of stepFields(step.kind, step.inputs, step.repeat)) {
 			const message = fieldIssue(field, step.inputs?.[field.key], references);
 			if (message) issues.push({ node: step.id, field: field.key, message });
 		}

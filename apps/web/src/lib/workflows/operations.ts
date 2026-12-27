@@ -32,8 +32,14 @@ export function duplicateStep(original: Step): Step {
 		ids.set(step.id, `step_${crypto.randomUUID().slice(0, 8)}`);
 	}
 	function reference(path: string) {
-		const id = referenceParts(path)?.[0];
-		return id ? `${ids.get(id) ?? id}${path.slice(id.length)}` : path;
+		const [id, key, child] = referenceParts(path) ?? [];
+		if (!id) return path;
+		const rest = path.slice(id.length);
+		const last = ids.get(child ?? '');
+		// A repeated step's last result is read through its block.
+		return `${ids.get(id) ?? id}${
+			key === 'previous' && last ? rest.replace(`.previous.${child}`, `.previous.${last}`) : rest
+		}`;
 	}
 	function literal(value: Value['literal']): Value['literal'] {
 		if (typeof value === 'string')
@@ -45,6 +51,14 @@ export function duplicateStep(original: Step): Step {
 	}
 	for (const { step } of stepLocations([copy])) {
 		step.id = ids.get(step.id)!;
+		if (step.repeat?.start)
+			step.repeat.start = Object.fromEntries(
+				Object.entries(step.repeat.start).map(([id, start]) => [ids.get(id) ?? id, start])
+			);
+		for (const value of Object.values(step.redo_when ?? {})) {
+			if (value.reference) value.reference = reference(value.reference);
+			else value.literal = literal(value.literal);
+		}
 		for (const [key, value] of Object.entries(step.inputs ?? {})) {
 			if (step.kind === 'code' && key === 'code') continue;
 			if (value.reference) value.reference = reference(value.reference);

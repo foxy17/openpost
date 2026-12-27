@@ -24,23 +24,10 @@ const field = (
 	label: string,
 	extra: Omit<FieldSpec, 'key' | 'label'> = {}
 ): FieldSpec => ({ key, label, ...extra });
-export function stepFields(kind: Step['kind'], inputs?: Step['inputs']): FieldSpec[] {
-	const required = { required: true };
-	const text = field('text', m.common_post_text(), {
-		...required,
-		multiline: true
-	});
-	const inputText = field('text', m.video_editor_tool_text(), {
-		...required,
-		multiline: true
-	});
-	const post = field('publication_id', m.workflows_post(), required);
-	const rendition = field('rendition_id', m.workflows_variant(), required);
-	const items = field('items', m.workflows_items(), {
-		...required,
-		json: true
-	});
-	const condition = () => [
+const required = { required: true };
+
+export function comparisonFields(): FieldSpec[] {
+	return [
 		field('left', m.workflows_condition_value(), { ...required, preserveReferenceType: true }),
 		field('operator', m.workflows_operator(), {
 			...required,
@@ -55,6 +42,34 @@ export function stepFields(kind: Step['kind'], inputs?: Step['inputs']): FieldSp
 		}),
 		field('right', m.workflows_compare_with(), { ...required, preserveReferenceType: true })
 	];
+}
+
+function decisionFields(): FieldSpec[] {
+	return [
+		field('text', m.workflows_input(), { ...required, multiline: true }),
+		field('instructions', m.workflows_decision_criteria(), { ...required, multiline: true })
+	];
+}
+
+export function stepFields(
+	kind: Step['kind'],
+	inputs?: Step['inputs'],
+	repeat?: Step['repeat']
+): FieldSpec[] {
+	const text = field('text', m.common_post_text(), {
+		...required,
+		multiline: true
+	});
+	const inputText = field('text', m.video_editor_tool_text(), {
+		...required,
+		multiline: true
+	});
+	const post = field('publication_id', m.workflows_post(), required);
+	const rendition = field('rendition_id', m.workflows_variant(), required);
+	const items = field('items', m.workflows_items(), {
+		...required,
+		json: true
+	});
 	const commentReply = () => [
 		field('engagement_id', m.workflows_comment_id(), required),
 		field('text', m.workflows_comment_saved(), { ...required, multiline: true }),
@@ -85,7 +100,11 @@ export function stepFields(kind: Step['kind'], inputs?: Step['inputs']): FieldSp
 			minutes()
 		],
 		wait: () => [minutes()],
-		condition,
+		condition: comparisonFields,
+		repeat: () => [
+			...(repeat?.check === 'ai_decision' ? decisionFields() : comparisonFields()),
+			field('feedback', m.workflows_repeat_feedback())
+		],
 		metrics: () => [
 			rendition,
 			field('max_age_minutes', m.workflows_metric_age(), { numeric: true })
@@ -136,17 +155,7 @@ export function stepFields(kind: Step['kind'], inputs?: Step['inputs']): FieldSp
 			field('text', m.workflows_input(), { ...required, multiline: true }),
 			aiTimeout(150)
 		],
-		ai_decision: () => [
-			field('text', m.workflows_input(), {
-				...required,
-				multiline: true
-			}),
-			field('instructions', m.workflows_decision_criteria(), {
-				...required,
-				multiline: true
-			}),
-			aiTimeout(150)
-		],
+		ai_decision: () => [...decisionFields(), aiTimeout(150)],
 		set_fields: () => [field('fields', m.workflows_fields_json(), { ...required, json: true })],
 		text: () => [
 			inputText,
@@ -182,7 +191,7 @@ export function stepFields(kind: Step['kind'], inputs?: Step['inputs']): FieldSp
 		list_filter: () => [
 			items,
 			field('field', m.workflows_item_field(), required),
-			...condition().slice(1)
+			...comparisonFields().slice(1)
 		],
 		list_sort: () => [
 			items,
@@ -257,6 +266,7 @@ const outputs = {
 	approval: ['publication_id', 'revision', 'text', 'title', 'approved'],
 	metrics: ['likes', 'comments', 'impressions', 'observed_at'],
 	condition: ['matched'],
+	repeat: ['passed', 'rounds', 'feedback'],
 	ai_router: [
 		'route',
 		'matched',

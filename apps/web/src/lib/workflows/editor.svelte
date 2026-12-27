@@ -61,6 +61,16 @@
 	import { publicationBuilderConfigQuery } from '#lib/query/publication-builds.ts';
 	import { branchSteps, testConfiguration } from './operations';
 	import RouterFields from './router-fields.svelte';
+	import RepeatFields from './repeat-fields.svelte';
+	import RedoFields from './redo-fields.svelte';
+	import {
+		canKeepResult,
+		canRepeat,
+		enclosingRepeat,
+		redoReferences,
+		roundData,
+		tidyRepeats
+	} from './repeat';
 	import RouterResult from './router-result.svelte';
 	import { stepFields } from './fields';
 	import { connectionWouldLoop, neighbours, type Port } from './graph';
@@ -219,7 +229,7 @@
 	});
 	const shownResult = $derived.by((): StepResult | undefined => {
 		if (panel !== 'runs') return results[selectedID];
-		const result = inspectedRun?.steps?.find((item) => item.step_id === selectedID);
+		const result = inspectedRun?.steps?.findLast((item) => item.step_id === selectedID);
 		return inspectedRun && result && { run: inspectedRun, result };
 	});
 	const selectedResult = $derived(shownResult?.result);
@@ -247,6 +257,7 @@
 			)
 		)
 	]);
+	const repeat = $derived(enclosingRepeat(inspectedDefinition.steps, selectedID));
 	const inputData = $derived.by(() => {
 		const data: WorkflowData = {
 			source: panel === 'runs' ? (inspectedRun?.source ?? parsedSample.value) : parsedSample.value
@@ -254,10 +265,11 @@
 		for (const id of upstream) {
 			const earlier =
 				panel === 'runs'
-					? inspectedRun?.steps?.find((item) => item.step_id === id)
+					? inspectedRun?.steps?.findLast((item) => item.step_id === id)
 					: results[id]?.result;
 			if (earlier?.state === 'succeeded') data[id] = earlier.output;
 		}
+		if (repeat && panel !== 'runs') data[repeat.id] = roundData(repeat, data);
 		return data;
 	});
 	/** The step was just run and its result is on the way. */
@@ -329,7 +341,9 @@
 	);
 	const canTestNode = $derived(
 		step &&
-			!['create_draft', 'approval', 'schedule', 'reply', 'wait', 'metrics'].includes(step.kind)
+			!['create_draft', 'approval', 'schedule', 'reply', 'wait', 'metrics', 'repeat'].includes(
+				step.kind
+			)
 	);
 	/** Why there is nothing to show yet. */
 	const outputEmpty = $derived.by(() => {
@@ -457,6 +471,7 @@
 		const previous = snapshot();
 		const next = structuredClone(doc);
 		edit(next);
+		tidyRepeats(next.definition.steps);
 		if (JSON.stringify(next) === JSON.stringify(doc)) return;
 		remember(previous);
 		doc = next;
@@ -560,6 +575,14 @@
 		returnTo = null;
 		(target ?? document.getElementById('workflow-name'))?.focus({ preventScroll: true });
 	}
+	/** Whether a step added after this one, on this path, would be repeated. */
+	function leadsIntoRepeat(id: string, port: Port) {
+		const { steps } = doc.definition;
+		return (
+			Boolean(enclosingRepeat(steps, id)) ||
+			(port === 'then' && findStep(steps, id)?.kind === 'repeat')
+		);
+	}
 	function openPicker(id: string, port: Port) {
 		selectedID = id;
 		addPort = port;
@@ -612,6 +635,11 @@
 	}
 	function connect(source: string, target: string, port: Port) {
 		if (target === 'source' || connectionWouldLoop(doc.definition, source, target)) return;
+		const moved = findStep(doc.definition.steps, target);
+		if (moved && !canRepeat(moved) && leadsIntoRepeat(source, port)) {
+			error = m.workflows_repeat_not_allowed();
+			return;
+		}
 		change(({ definition }) => {
 			const moving = locateStep(definition.steps, target);
 			if (!moving) return;
@@ -698,7 +726,9 @@
 		if (parsedSample.error) return showSampleError(parsedSample.error);
 		const issue = issues.find((issue) => issue.node === step.id);
 		if (issue) {
-			const field = stepFields(step.kind, step.inputs).find((field) => field.key === issue.field);
+			const field = stepFields(step.kind, step.inputs, step.repeat).find(
+				(field) => field.key === issue.field
+			);
 			const origin = document.activeElement;
 			const stepID = step.id;
 			error = field ? `${field.label}: ${issue.message}` : issue.message;
@@ -1116,6 +1146,7 @@
 		{#if picker}
 			<NodePicker
 				{sourceKind}
+				repeated={leadsIntoRepeat(selectedID, addPort)}
 				onrecipe={(id) => insertSteps(recipeSteps(id))}
 				onclose={() => (picker = false)}
 				onadd={(kind) => insertSteps([newStep(kind, sourceKind)])}
@@ -1293,17 +1324,20 @@
 								rel={item.fix.external ? 'noopener noreferrer' : undefined}>{item.fix.label}</Button
 							>{/snippet}</InlineNotice
 					>{/each}{#key step.id}
-					<StepFields
-						workspaceID={initial.workspace_id}
-						{step}
-						{references}
-						readonly={!canAdmin}
-						data={inputData}
-						oninputs={(inputs) =>
-							editStep((target) => (target.inputs = { ...target.inputs, ...inputs }))}
-						{accounts}
-						{connections}
-					/>
+					{#if step.kind === 'repeat'}<RepeatFields
+							{step}
+							{references}
+							stepName={nodeName}
+							onchange={editStep}
+							check={stepInputs}
+						/>{:else}{@render stepInputs()}{/if}
+					{#if repeat && canKeepResult(repeat, step)}<RedoFields
+							{step}
+							references={redoReferences(repeat, references)}
+							data={inputData}
+							readonly={!canAdmin}
+							onchange={editStep}
+						/>{/if}
 					{#if step.kind === 'ai_router'}<RouterFields
 							{step}
 							comment={doc.definition.source.kind === 'comment_received'}
@@ -1311,6 +1345,19 @@
 						/>{/if}
 				{/key}{/if}
 		</fieldset>{/if}
+{/snippet}
+
+{#snippet stepInputs()}
+	{#if step}<StepFields
+			workspaceID={initial.workspace_id}
+			{step}
+			{references}
+			readonly={!canAdmin}
+			data={inputData}
+			oninputs={(inputs) => editStep((target) => (target.inputs = { ...target.inputs, ...inputs }))}
+			{accounts}
+			{connections}
+		/>{/if}
 {/snippet}
 
 {#snippet stepMenu()}

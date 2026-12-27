@@ -104,6 +104,14 @@ Signed Instagram comment receipts may hydrate media not authored in OpenPost thr
 
 Migration 175 adds reply receipts, private-recipient uniqueness, opt-outs and takeover timestamps. Stop comment workflows before downgrading and retain the additive data for recovery.
 
+## Repeat
+
+A `repeat` step runs its `then` list again until its check passes, up to `max_rounds` (1 to 5). The check is a comparison or an AI decision and runs after the last step of each round. When rounds run out, the run continues with `passed` set to false, stops, or runs the `else` list first. `repeat.go` owns the settings and scope rules, `repeat_run.go` owns execution, and `repeat.ts` mirrors the scope in the editor.
+
+Repeated steps may only read, transform or ask AI. Actions that create, schedule or reply, waits, approvals, AI routers and other Repeat steps stay outside. Inside the block, `<id>.round`, `<id>.feedback` and `<id>.previous.<step>` address the round, the last check's notes and the last round's results. A `previous` reference needs an entry in `start`, which names the earlier step that stands in for it in round 1. A step placed directly in the block can set `redo_when`; without a match it keeps its last result and makes no call.
+
+The Repeat result stays `running` and holds the round until the block ends, so a restart or a retry from the failed step continues in the same round. Body results carry their `round`. Receipts, idempotency keys and AI usage use `<step>#<round>` inside a block and the plain step ID everywhere else. Before each further round the engine checks that enough monthly AI calls remain for that round and the steps after it, and that saved results stay under 8 MB. A block that ran out of rounds cannot be retried from that step. Previews run one round.
+
 ## AI Router
 
 An `ai_router` classifies its bound `text` against 2 to 12 ordered routes. Each route owns a stable ID, label, description and step list. Only input text is interpolated. The model chooses an ID and never supplies actions. The selected branch rejoins subsequent steps. A terminal route without steps records a skipped outcome.

@@ -191,6 +191,7 @@
     "video_editor_shortcuts_record"
   ],
   "Rejected": ["engagement_review_rejected", "publication_delivery_rejected"],
+  "Repeat": ["video_editor_lottie_repeat", "workflows_repeat"],
   "Reverse": ["image_editor_gradient_reverse", "video_editor_lottie_reverse"],
   "Review": [
     "nav_review",

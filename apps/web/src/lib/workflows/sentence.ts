@@ -73,6 +73,8 @@ function stepClause(step: Step, accounts: NamedAccount[]): string {
 			return m.workflows_does_decide();
 		case 'condition':
 			return m.workflows_does_check();
+		case 'repeat':
+			return m.workflows_does_repeat();
 		case 'approval':
 			return m.workflows_does_approval();
 		case 'schedule':

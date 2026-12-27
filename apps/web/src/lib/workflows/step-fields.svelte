@@ -52,7 +52,7 @@
 			>
 		</div>
 		<p class="text-xs leading-5 text-muted-foreground">{m.workflows_safe_request()}</p>{/if}
-	{#each stepFields(step.kind, step.inputs) as field (field.key)}<Field
+	{#each stepFields(step.kind, step.inputs, step.repeat) as field (field.key)}<Field
 			{readonly}
 			{data}
 			id={`workflow-${field.key}`}

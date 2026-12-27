@@ -263,7 +263,7 @@
 			</div>
 		{/if}
 		{#if run.steps?.length}<div class="divide-y border-y">
-				{#each run.steps as step (step.step_id)}
+				{#each run.steps as step (`${step.step_id}#${step.round ?? 0}`)}
 					{@const entry = actions[step.kind as keyof typeof actions]}
 					{@const usage = usageSchema.safeParse(step.output?.usage)}
 					{@const postID =
@@ -288,7 +288,9 @@
 							/></span
 						>
 						<Disclosure
-							summary={stepDisplayName(step)}
+							summary={step.round
+								? `${stepDisplayName(step)} · ${m.workflows_round({ number: step.round })}`
+								: stepDisplayName(step)}
 							class="min-w-0 flex-1"
 							open={step.kind === 'ai_router' || step.state === 'failed'}
 						>

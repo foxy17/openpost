@@ -15,7 +15,7 @@ import { workflowIssues, type Issue } from './validation';
 import { m } from '#lib/paraglide/messages.js';
 export type GraphRun = {
 	source?: Run['source'];
-	steps?: { step_id: string; state: string }[] | null;
+	steps?: { step_id: string; state: string; round?: number }[] | null;
 };
 import type { BranchPort } from './operations';
 export type Port = 'after' | BranchPort;
@@ -36,6 +36,16 @@ function branches(step: Step): Branch[] {
 				steps: step.fallback_steps ?? []
 			});
 		return items;
+	}
+	if (step.kind === 'repeat') {
+		const round: Branch = {
+			port: 'then',
+			label: m.workflows_repeat_each_round(),
+			steps: step.then ?? []
+		};
+		return step.repeat?.on_exhausted === 'steps'
+			? [round, { port: 'else', label: m.workflows_repeat_exhausted(), steps: step.else ?? [] }]
+			: [round];
 	}
 	return isBranch(step.kind)
 		? [
@@ -97,6 +107,8 @@ function stepSummary(step: Step): string {
 	switch (step.kind) {
 		case 'ai_router':
 			return m.workflows_route_count({ count: step.routes?.length ?? 0 });
+		case 'repeat':
+			return m.workflows_repeat_up_to({ count: step.repeat?.max_rounds ?? 0 });
 		case 'build_draft':
 		case 'create_draft':
 			return draftSummary(step);
@@ -167,9 +179,11 @@ export function workflowGraph(
 				category: entry?.category ?? 'data',
 				branch,
 				routes:
-					step.kind === 'ai_router' ? paths.map(({ port, label }) => ({ port, label })) : undefined,
+					step.kind === 'ai_router' || step.kind === 'repeat'
+						? paths.map(({ port, label }) => ({ port, label }))
+						: undefined,
 				issues: issues.filter((issue) => issue.node === step.id).length,
-				state: run?.steps?.find((result) => result.step_id === step.id)?.state
+				state: run?.steps?.findLast((result) => result.step_id === step.id)?.state
 			});
 			for (const end of ends)
 				edges.push({

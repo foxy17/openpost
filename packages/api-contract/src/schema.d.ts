@@ -22848,6 +22848,21 @@ export interface components {
             expected_revision: number;
             step_id: string;
         };
+        WorkflowRepeat: {
+            /** @enum {string} */
+            check: "comparison" | "ai_decision";
+            /** Format: int64 */
+            max_rounds: number;
+            /**
+             * @description What happens when no round passes: continue with passed set to false, stop the run, or run the else steps
+             * @enum {string}
+             */
+            on_exhausted: "continue" | "stop" | "steps";
+            /** @description For the first round, the earlier step that stands in for each repeated step's previous result */
+            start?: {
+                [key: string]: string;
+            };
+        };
         WorkflowRevisionInputBody: {
             /**
              * Format: uri
@@ -23024,12 +23039,17 @@ export interface components {
                 [key: string]: components["schemas"]["WorkflowValue"];
             };
             /** @enum {string} */
-            kind: "create_draft" | "build_draft" | "approval" | "schedule" | "reply" | "comment_reply" | "private_comment_reply" | "comment_handoff" | "wait" | "condition" | "metrics" | "http_request" | "code" | "ai_text" | "ai_decision" | "ai_router" | "set_fields" | "text" | "parse_json" | "list_filter" | "list_sort" | "list_limit" | "merge" | "date" | "tracking_link" | "create_tracked_link" | "link_report" | "read_feed";
+            kind: "create_draft" | "build_draft" | "approval" | "schedule" | "reply" | "comment_reply" | "private_comment_reply" | "comment_handoff" | "wait" | "condition" | "repeat" | "metrics" | "http_request" | "code" | "ai_text" | "ai_decision" | "ai_router" | "set_fields" | "text" | "parse_json" | "list_filter" | "list_sort" | "list_limit" | "merge" | "date" | "tracking_link" | "create_tracked_link" | "link_report" | "read_feed";
             /** Format: double */
             minimum_margin?: number;
             /** Format: double */
             minimum_probability?: number;
             name: string;
+            /** @description Inside a repeat, the comparison that asks for this step again. Without a match, the last round's result is kept */
+            redo_when?: {
+                [key: string]: components["schemas"]["WorkflowValue"];
+            };
+            repeat?: components["schemas"]["WorkflowRepeat"];
             routes?: components["schemas"]["WorkflowRoute"][] | null;
             then?: components["schemas"]["WorkflowStep"][] | null;
         };
@@ -23045,12 +23065,21 @@ export interface components {
             output: {
                 [key: string]: unknown;
             };
+            /** @description The last round's result was kept */
+            reused?: boolean;
+            /**
+             * Format: int64
+             * @description The round of the surrounding repeat, from 1
+             */
+            round?: number;
             /** Format: date-time */
             started_at: string;
             state: string;
             step_id: string;
         };
         WorkflowStepSummary: {
+            /** Format: int64 */
+            round?: number;
             state: string;
             step_id: string;
         };

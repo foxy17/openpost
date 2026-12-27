@@ -2,6 +2,7 @@ import { locateStep } from './operations';
 import { appendReferencePath } from './reference-path';
 import { outputFields, type Reference } from './fields';
 import type { Definition, Step, Value, WorkflowData } from './api';
+import { newRepeat, roundReferences } from './repeat';
 import type { ThemeIconRole } from '@openpost/ui/themes/index';
 import { m } from '#lib/paraglide/messages.js';
 import { locales, type Locale } from '#lib/paraglide/runtime.js';
@@ -73,6 +74,7 @@ export const actions = {
 	schedule: action('content', 'calendar', m.workflows_schedule, m.workflows_schedule_help),
 	wait: action('flow', 'time', m.workflows_wait, m.workflows_wait_help),
 	condition: action('flow', 'share', m.workflows_condition, m.workflows_condition_help),
+	repeat: action('flow', 'repeat', m.workflows_repeat, m.workflows_repeat_help),
 	metrics: action('content', 'analytics', m.workflows_metrics, m.workflows_metrics_help),
 	reply: action('content', 'communications', m.workflows_reply, m.workflows_reply_help)
 } satisfies Record<Step['kind'], ReturnType<typeof action>>;
@@ -205,7 +207,8 @@ const defaults = {
 		left: reference('source.title'),
 		operator: literal('contains'),
 		right: literal('')
-	})
+	}),
+	repeat: () => ({ left: literal(''), operator: literal('equals'), right: literal('') })
 } satisfies Record<Step['kind'], () => Record<string, Value>>;
 
 export function isBranch(kind: Step['kind']) {
@@ -225,7 +228,8 @@ function node(
 			description: ''
 		}));
 		step.fallback = 'skip';
-	} else if (isBranch(kind)) {
+	} else if (isBranch(kind) || kind === 'repeat') {
+		if (kind === 'repeat') step.repeat = newRepeat();
 		step.then = [];
 		step.else = [];
 	}
@@ -643,19 +647,27 @@ export function createAvailableReferences(
 		});
 	/* oxlint-enable anti-slop/no-runtime-typeof, anti-slop/no-object-parameters */
 	const scopes = new Map<string, Reference[]>();
-	function visit(list: Step[], available: Reference[]): void {
+	const outputs = (step: Step): Reference[] =>
+		outputFields(step).map(({ name, dynamic }) => ({
+			value: appendReferencePath(step.id, name),
+			label: `${step.name}: ${name}`,
+			dynamic
+		}));
+	/** Returns what the end of the list can use. */
+	function visit(list: Step[], available: Reference[]): Reference[] {
 		let current = available;
 		for (const step of list) {
+			if (step.kind === 'repeat') {
+				const body = step.then ?? [];
+				// The check runs after the repeated steps, so it can use what they gave.
+				const round = visit(body, [...current, ...roundReferences(step, current)]);
+				if (!scopes.has(step.id)) scopes.set(step.id, round);
+				current = [...current, ...body.flatMap(outputs), ...outputs(step)];
+				visit(step.else ?? [], current);
+				continue;
+			}
 			if (!scopes.has(step.id)) scopes.set(step.id, current);
-			const fields = outputFields(step);
-			current = [
-				...current,
-				...fields.map(({ name, dynamic }) => ({
-					value: appendReferencePath(step.id, name),
-					label: `${step.name}: ${name}`,
-					dynamic
-				}))
-			];
+			current = [...current, ...outputs(step)];
 			visit(step.then ?? [], current);
 			visit(step.else ?? [], current);
 			for (const route of step.routes ?? []) {
@@ -665,6 +677,7 @@ export function createAvailableReferences(
 			for (const route of step.routes ?? []) visit(route.steps ?? [], current);
 			visit(step.fallback_steps ?? [], current);
 		}
+		return current;
 	}
 	visit(steps, sources);
 	return (selectedID) => scopes.get(selectedID) ?? sources;
