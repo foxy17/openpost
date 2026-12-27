@@ -134,7 +134,7 @@ jobs:
           PART: ${{ matrix.part }}
         run: |
           case "$PART" in
-            types) bun run check ;;
+            types) bun run sync && bun run check ;;
             unit) bun run sync && bunx vitest run --project server ;;
             *) bun run sync && bun run test:browser "$PART" ;;
           esac
