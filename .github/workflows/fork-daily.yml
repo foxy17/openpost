@@ -1,0 +1,214 @@
+# Fork only: once a day, merge the latest OpenPost release into `custom`, test
+# it, and publish an image. `custom` and the `stable` image tag move only after
+# every check passes, so a conflict or failure leaves the running version alone.
+name: Fork daily release
+
+on:
+  schedule:
+    - cron: "30 18 * * *" # 00:00 in India
+  workflow_dispatch:
+
+concurrency:
+  group: fork-daily
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/foxy17/openpost
+
+jobs:
+  merge:
+    name: Merge the latest release
+    if: github.repository == 'foxy17/openpost'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      build: ${{ steps.merge.outputs.build }}
+      sha: ${{ steps.merge.outputs.sha }}
+      version: ${{ steps.merge.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: custom
+          fetch-depth: 0
+          filter: blob:none
+          # GITHUB_TOKEN may not push history that touches workflow files.
+          ssh-key: ${{ secrets.FORK_DEPLOY_KEY }}
+      - id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(gh api repos/getopenpost/openpost/releases/latest --jq .tag_name)"
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git config user.name "openpost-fork"
+          git config user.email "openpost-fork@users.noreply.github.com"
+          git fetch --no-tags https://github.com/getopenpost/openpost.git "refs/tags/$version:refs/tags/$version"
+          build=true
+          if git merge-base --is-ancestor "$version^{commit}" HEAD; then
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || build=false
+          else
+            git merge --no-ff --no-commit "$version" || true
+            # The project's own CI, release and deployment jobs never run here.
+            find .github/workflows -type f ! -name 'fork-*.yml' -print0 |
+              xargs -0 -r git rm -qf --ignore-unmatch --
+            if [[ -n "$(git ls-files --unmerged)" ]]; then
+              echo "::error::$version conflicts with the fork's changes:"
+              git diff --name-only --diff-filter=U
+              exit 1
+            fi
+            git commit -m "Merge OpenPost $version"
+          fi
+          if [[ "$build" == true ]]; then git push --force origin HEAD:refs/heads/candidate; fi
+          {
+            echo "build=$build"
+            echo "sha=$(git rev-parse HEAD)"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+
+  backend:
+    name: Backend tests (${{ matrix.shard }})
+    needs: merge
+    if: needs.merge.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      OPENPOST_TEST_POSTGRES_URL: postgres://openpost:openpost-ci-password@127.0.0.1:5432/openpost?sslmode=disable
+    services:
+      postgres:
+        image: docker.io/library/postgres:17.9-alpine@sha256:c7526c0f6c3f30260a563d7bcf8ad778effac59a44f8ffa86678c35418338609
+        env:
+          POSTGRES_DB: openpost
+          POSTGRES_USER: openpost
+          POSTGRES_PASSWORD: openpost-ci-password
+          POSTGRES_INITDB_ARGS: "-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_locks_per_transaction=1024 -c max_connections=256"
+        ports:
+          - 5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=2g
+          --health-cmd "pg_isready -U openpost -d openpost"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/4", "2/4", "3/4", "4/4"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.merge.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+          install: "false"
+          media: "true"
+      - run: bun run test -- backend
+        env:
+          OPENPOST_GO_TEST_SHARD: ${{ matrix.shard }}
+
+  frontend:
+    name: Web app checks (${{ matrix.part }})
+    needs: merge
+    if: needs.merge.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [types, unit, 1/4, 2/4, 3/4, 4/4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.merge.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: "true"
+          chromium: ${{ matrix.part == 'types' && 'none' || matrix.part == 'unit' && 'shell' || 'full' }}
+      - working-directory: apps/web
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          case "$PART" in
+            types) bun run check ;;
+            unit) bun run sync && bunx vitest run --project server ;;
+            *) bun run sync && bun run test:browser "$PART" ;;
+          esac
+
+  image:
+    name: Build and smoke test the image
+    needs: merge
+    if: needs.merge.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SHA: ${{ needs.merge.outputs.sha }}
+      VERSION: ${{ needs.merge.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.merge.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: "true"
+      - run: bun run build -- frontend
+        env:
+          GITHUB_SHA: ${{ needs.merge.outputs.sha }}
+          POSTHOG_SOURCEMAPS_ENABLED: "0"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}:sha-${{ env.SHA }}
+          labels: org.opencontainers.image.source=https://github.com/foxy17/openpost
+          build-contexts: frontend_artifact=apps/server/cmd/openpost/public
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            COMMIT=${{ env.SHA }}
+          cache-from: type=gha,scope=fork-amd64
+          cache-to: type=gha,mode=max,scope=fork-amd64
+      - run: scripts/smoke-production-image.sh "$IMAGE:sha-$SHA" "$SHA" "$VERSION" amd64
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - run: docker push "$IMAGE:sha-$SHA"
+
+  publish:
+    name: Publish the tested version
+    needs: [merge, backend, frontend, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SHA: ${{ needs.merge.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.merge.outputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          ssh-key: ${{ secrets.FORK_DEPLOY_KEY }}
+      # Source first: people using the new version must be able to get it.
+      # This push is refused if `custom` gained commits during the run.
+      - run: git push origin "$SHA:refs/heads/custom"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - run: docker buildx imagetools create --tag "$IMAGE:stable" "$IMAGE:sha-$SHA"
