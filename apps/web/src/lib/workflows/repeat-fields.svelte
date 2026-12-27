@@ -5,7 +5,7 @@
 	import Choice from './choice.svelte';
 	import type { Step } from './api';
 	import type { Reference } from './fields';
-	import { firstRoundSteps, MAX_ROUNDS } from './repeat';
+	import { firstRoundSteps, MAX_ROUNDS, newRepeat } from './repeat';
 
 	let {
 		step,
@@ -21,14 +21,21 @@
 		/** The fields of the chosen check. */
 		check: Snippet;
 	} = $props();
-	const settings = $derived(step.repeat!);
+	const settings = $derived(step.repeat ?? newRepeat());
 	const starts = $derived(firstRoundSteps(step, references));
 	const hasEnding = $derived(Boolean(step.else?.length));
+	const asksFirstRound = $derived(
+		starts.length > 0 || Object.keys(settings.start ?? {}).length > 0
+	);
+
+	function change(edit: (repeat: NonNullable<Step['repeat']>, target: Step) => void) {
+		onchange((target) => edit((target.repeat ??= newRepeat()), target));
+	}
 
 	function chooseCheck(value: string) {
 		if (value !== 'comparison' && value !== 'ai_decision') return;
-		onchange((target) => {
-			target.repeat!.check = value;
+		change((repeat, target) => {
+			repeat.check = value;
 			const { feedback } = target.inputs;
 			target.inputs =
 				value === 'comparison'
@@ -39,12 +46,12 @@
 	}
 	function chooseEnding(value: string) {
 		if (value === 'continue' || value === 'stop' || value === 'steps')
-			onchange((target) => (target.repeat!.on_exhausted = value));
+			change((repeat) => (repeat.on_exhausted = value));
 	}
 	function chooseStart(id: string, start: string) {
-		onchange((target) => {
-			const { [id]: _previous, ...others } = target.repeat!.start ?? {};
-			target.repeat!.start = start === '-' ? others : { ...others, [id]: start };
+		change((repeat) => {
+			const { [id]: _previous, ...others } = repeat.start ?? {};
+			repeat.start = start === '-' ? others : { ...others, [id]: start };
 		});
 	}
 </script>
@@ -60,7 +67,7 @@
 					value: String(i + 1),
 					label: String(i + 1)
 				}))}
-				onchange={(value) => onchange((target) => (target.repeat!.max_rounds = Number(value)))}
+				onchange={(value) => change((repeat) => (repeat.max_rounds = Number(value)))}
 			/>
 		</div>
 		<div class="space-y-2">
@@ -94,7 +101,7 @@
 				{hasEnding ? m.workflows_route_has_steps() : m.workflows_route_fallback_empty()}
 			</p>{/if}
 	</div>
-	{#if step.then?.length && starts.length}
+	{#if step.then?.length && asksFirstRound}
 		<fieldset class="space-y-3 border-t pt-4">
 			<legend class="sr-only">{m.workflows_repeat_first()}</legend>
 			<div>

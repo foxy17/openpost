@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi, type MockInstance } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { QueryClientProvider } from '@tanstack/svelte-query';
@@ -48,7 +48,8 @@ const initial: Workflow = {
 };
 // SAFETY: The editor reads only the workspace identity and role in these cases.
 const workspace = { id: 'workspace-a', name: 'Studio', role: 'admin' } as Workspace;
-let put: MockInstance<typeof client.PUT>;
+/** The workflow as it was last sent to the server. */
+let saved: Save | undefined;
 
 beforeEach(async () => {
 	queryClient.clear();
@@ -57,14 +58,13 @@ beforeEach(async () => {
 	await page.viewport(1440, 900);
 	// SAFETY: Only list endpoints are read here, and each accepts an empty list.
 	vi.spyOn(client, 'GET').mockResolvedValue({ data: [], response: new Response() } as never);
-	put = vi.spyOn(client, 'PUT').mockImplementation(
-		async (_path, options) =>
-			// SAFETY: Saving answers with the workflow that was sent, one revision later.
-			({
-				data: { ...initial, ...(options as { body: Save }).body, revision: 2 },
-				response: new Response()
-			}) as never
-	);
+	saved = undefined;
+	vi.spyOn(client, 'PUT').mockImplementation(async (_path, options) => {
+		// SAFETY: The editor only sends workflow saves through PUT.
+		saved = (options as { body: Save }).body;
+		// SAFETY: Saving answers with the workflow that was sent, one revision later.
+		return { data: { ...initial, ...saved, revision: 2 }, response: new Response() } as never;
+	});
 });
 afterEach(() => {
 	workspaceCtx.currentWorkspace = null;
@@ -89,19 +89,19 @@ async function choose(field: string, option: string) {
 	await page.getByLabelText(field, { exact: true }).click();
 	await page.getByRole('option', { name: option, exact: true }).click();
 }
-/** The block as it was last sent to the server. */
 async function savedBlock(): Promise<Step> {
-	await expect.poll(() => put.mock.calls.length, { timeout: 5000 }).toBeGreaterThan(0);
-	// SAFETY: The editor only sends workflow saves through PUT.
-	const { body } = put.mock.calls.at(-1)![1] as unknown as { body: Save };
-	return body.definition.steps![1];
+	await expect.poll(() => saved, { timeout: 5000 }).toBeDefined();
+	return saved!.definition.steps![1];
 }
 
 it('sets how a block repeats and what its first round starts from', async () => {
 	const dialog = await openStep('loop', 'Fix, then verify');
-	await choose('Most rounds', '2');
+	await choose('Maximum rounds', '2');
 	await choose('When rounds run out', 'Stop the run');
-	await dialog.getByRole('group', { name: 'First round' }).getByLabelText('Fix', { exact: true }).click();
+	await dialog
+		.getByRole('group', { name: 'First round' })
+		.getByLabelText('Fix', { exact: true })
+		.click();
 	await page.getByRole('option', { name: 'Write', exact: true }).click();
 	await expect
 		.poll(async () => (await savedBlock()).repeat, { timeout: 5000 })
@@ -118,12 +118,14 @@ it('swaps the comparison for a question when AI checks each round', async () => 
 	await expect.element(dialog.getByRole('textbox', { name: 'Value to check' })).toBeVisible();
 	await choose('Check each round with', 'AI decision');
 	await expect.element(dialog.getByRole('textbox', { name: 'Decision criteria' })).toBeVisible();
-	await expect.element(dialog.getByRole('textbox', { name: 'Value to check' })).not.toBeInTheDocument();
+	await expect
+		.element(dialog.getByRole('textbox', { name: 'Value to check' }))
+		.not.toBeInTheDocument();
 });
 
 it('lets a repeated step keep its last result until a comparison matches', async () => {
 	await openStep('fix', 'Fix');
-	const redo = page.getByRole('switch', { name: 'Redo only when needed' });
+	const redo = page.getByRole('switch', { name: 'Run again only if' });
 	await redo.click();
 	await expect.poll(async () => (await savedBlock()).then![0].redo_when).toBeDefined();
 	await redo.click();

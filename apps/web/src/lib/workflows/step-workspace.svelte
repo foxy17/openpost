@@ -265,7 +265,7 @@
 			class="shrink-0 [@media(pointer:coarse)]:size-11"
 			disabled={!item}
 			aria-label={item && !item.id
-				? m.workflows_add_step()
+				? name(item)
 				: forward
 					? m.workflows_next_step({ step: item?.label ?? '' })
 					: m.workflows_previous_step({ step: item?.label ?? '' })}

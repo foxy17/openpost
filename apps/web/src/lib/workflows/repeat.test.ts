@@ -4,6 +4,7 @@ import { availableReferences, newStep } from './catalog';
 import { workflowGraph } from './graph';
 import { duplicateStep } from './operations';
 import { enclosingRepeat, redoReferences, roundData, tidyRepeats } from './repeat';
+import { workflowReadiness } from './readiness';
 import { workflowIssues } from './validation';
 
 const text = (id: string, value: string): Step => ({
@@ -80,6 +81,15 @@ describe('repeat references', () => {
 			expect.arrayContaining(['loop.previous.fix.text', 'loop.previous.verify.text'])
 		);
 	});
+	it('keeps this round’s results out of redo rules', () => {
+		const def = definition();
+		const values = redoReferences(
+			def.steps![1],
+			availableReferences(def.steps ?? [], 'verify')
+		).map((item) => item.value);
+		expect(values).toContain('write.text');
+		expect(values).not.toContain('fix.text');
+	});
 });
 
 describe('repeat checks', () => {
@@ -95,6 +105,8 @@ describe('repeat checks', () => {
 			(loop) => (loop.repeat!.on_exhausted = 'steps'),
 			'loop.on_exhausted'
 		],
+		['has no settings', (loop) => delete loop.repeat, 'loop.max_rounds'],
+		['has too many rounds', (loop) => (loop.repeat!.max_rounds = 9), 'loop.max_rounds'],
 		['starts from a deleted step', (loop) => (loop.repeat!.start = { fix: 'gone' }), 'loop.start'],
 		[
 			'has an unfinished redo rule',
@@ -109,6 +121,13 @@ describe('repeat checks', () => {
 				loop.inputs = { text: { reference: 'verify.text' } };
 			})
 		).toEqual(['loop.instructions']);
+	});
+	it('says when the check needs AI that is not set up', () => {
+		const def = definition((loop) => (loop.then = []));
+		const needsAI = () => workflowReadiness(def, { aiAvailable: false }).map((item) => item.node);
+		expect(needsAI()).not.toContain('loop');
+		def.steps![1].repeat!.check = 'ai_decision';
+		expect(needsAI()).toContain('loop');
 	});
 	it('starts a new block with safe settings and nothing filled in', () => {
 		const step = newStep('repeat');
@@ -140,6 +159,12 @@ describe('repeat editing', () => {
 		expect(fix.redo_when).toBeUndefined();
 		expect(loop.repeat!.start).toEqual({});
 	});
+	it('drops a first-round step that was deleted', () => {
+		const def = definition();
+		def.steps!.shift();
+		tidyRepeats(def.steps);
+		expect(def.steps![0].repeat!.start).toEqual({});
+	});
 	it('keeps a copied block independent of the original', () => {
 		const copy = duplicateStep(
 			definition((loop) => {
@@ -152,6 +177,34 @@ describe('repeat editing', () => {
 			`{{${copy.id}.round}} {{${copy.id}.previous.${fix.id}.text}} {{${copy.id}.feedback}}`
 		);
 		expect(verify.redo_when!.left.reference).toBe(`${copy.id}.previous.${fix.id}.text`);
+	});
+	it('copies a branch together with its first-round step', () => {
+		const { steps } = definition();
+		const branch: Step = {
+			id: 'if',
+			name: 'If',
+			kind: 'condition',
+			inputs: {},
+			then: steps!.slice(0, 2),
+			else: []
+		};
+		const [write, loop] = duplicateStep(branch).then!;
+		expect(loop.repeat!.start).toEqual({ [loop.then![0].id]: write.id });
+	});
+	it('rewrites only paths that belong to the copied block', () => {
+		const { steps } = definition((loop) => {
+			loop.then![1].inputs.text = { reference: 'loop.previous["fix"].text' };
+		});
+		const loop = duplicateStep(steps![1]);
+		expect(loop.then![1].inputs.text.reference).toBe(
+			`${loop.id}.previous.${loop.then![0].id}.text`
+		);
+		// A copy of one repeated step still reads the original's last result.
+		expect(duplicateStep(steps![1].then![0]).inputs.text.literal).toBe(
+			'{{loop.round}} {{loop.previous.fix.text}} {{loop.feedback}}'
+		);
+		const draft = text('draft', '{{source.previous.draft.text}}');
+		expect(duplicateStep(draft).inputs.text.literal).toBe('{{source.previous.draft.text}}');
 	});
 	it('tests a repeated step with the values of a first round', () => {
 		expect(roundData(definition().steps![1], { write: { text: 'draft' } })).toEqual({

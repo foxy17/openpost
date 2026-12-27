@@ -13,6 +13,10 @@ export type Readiness = { node: string; message: string; fix: Fix };
 const aiKinds = new Set<Step['kind']>(['build_draft', 'ai_text', 'ai_decision', 'ai_router']);
 const destinationKinds = new Set<Step['kind']>(['build_draft', 'create_draft']);
 
+function needsAI(step: Step): boolean {
+	return aiKinds.has(step.kind) || (step.kind === 'repeat' && step.repeat?.check === 'ai_decision');
+}
+
 function aiFix(): Fix {
 	return { label: m.workflows_fix_ai(), href: AI_SETUP_URL, external: true };
 }
@@ -39,7 +43,7 @@ export function workflowReadiness(
 	const items: Readiness[] = [];
 	const byID = new Map((accounts ?? []).map((account) => [account.id, account]));
 	for (const { step } of stepLocations(definition.steps)) {
-		if (aiAvailable === false && aiKinds.has(step.kind))
+		if (aiAvailable === false && needsAI(step))
 			items.push({
 				node: step.id,
 				message: m.workflows_ready_ai(),

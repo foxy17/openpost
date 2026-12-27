@@ -57,13 +57,14 @@ export function canKeepResult(repeat: Step | undefined, step: Step): boolean {
 /** Drops settings that stopped applying when a step moved or went away. */
 export function tidyRepeats(steps: Step[] | null | undefined) {
 	const repeated = new Set<Step>();
+	const known = new Set([...stepLocations(steps)].map(({ step }) => step.id));
 	for (const { step } of stepLocations(steps)) {
 		if (step.kind !== 'repeat') continue;
 		const body = new Set((step.then ?? []).map((child) => child.id));
 		for (const child of step.then ?? []) repeated.add(child);
 		if (step.repeat?.start)
 			step.repeat.start = Object.fromEntries(
-				Object.entries(step.repeat.start).filter(([id]) => body.has(id))
+				Object.entries(step.repeat.start).filter(([id, start]) => body.has(id) && known.has(start))
 			);
 	}
 	for (const { step } of stepLocations(steps)) if (!repeated.has(step)) delete step.redo_when;
@@ -95,11 +96,20 @@ export function roundReferences(repeat: Step, before: Reference[]): Reference[] 
 	];
 }
 
-/** A redo rule never runs in the first round, so it can read all of the last one. */
+/**
+ * A redo rule is decided before its round starts, so it reads the last round in
+ * full and nothing from this one. It never runs in the first round.
+ */
 export function redoReferences(repeat: Step, references: Reference[]): Reference[] {
 	const last = (repeat.then ?? []).flatMap((child) => previousReferences(repeat, child));
-	const known = new Set(last.map((item) => item.value));
-	return [...references.filter((item) => !known.has(item.value)), ...last];
+	const replaced = new Set(last.map((item) => item.value));
+	const body = new Set([...stepLocations(repeat.then)].map(({ step }) => step.id));
+	return [
+		...references.filter(
+			({ value }) => !replaced.has(value) && !body.has(referenceParts(value)?.[0] ?? value)
+		),
+		...last
+	];
 }
 
 /** Steps before the block that can stand in for a last result in the first round. */
@@ -126,6 +136,12 @@ export function repeatIssues(step: Step, references: Reference[]) {
 	if (step.kind !== 'repeat') return [];
 	const earlier = new Set(firstRoundSteps(step, references));
 	const issues: { field: string; message: string }[] = [];
+	const rounds = step.repeat?.max_rounds ?? 0;
+	if (rounds < 1 || rounds > MAX_ROUNDS)
+		issues.push({
+			field: 'max_rounds',
+			message: m.workflows_repeat_rounds_missing({ count: MAX_ROUNDS })
+		});
 	if (!step.then?.length) issues.push({ field: 'then', message: m.workflows_repeat_empty() });
 	if (step.repeat?.on_exhausted === 'steps' && !step.else?.length)
 		issues.push({ field: 'on_exhausted', message: m.workflows_route_fallback_empty() });
