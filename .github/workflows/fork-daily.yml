@@ -143,7 +143,8 @@ jobs:
     name: Build and smoke test the image
     needs: merge
     if: needs.merge.outputs.build == 'true'
-    runs-on: ubuntu-24.04
+    # The server that runs this image is ARM.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     permissions:
       contents: read
@@ -168,7 +169,7 @@ jobs:
         with:
           context: .
           file: deploy/docker/Dockerfile
-          platforms: linux/amd64
+          platforms: linux/arm64
           load: true
           tags: ${{ env.IMAGE }}:sha-${{ env.SHA }}
           labels: org.opencontainers.image.source=https://github.com/foxy17/openpost
@@ -176,9 +177,9 @@ jobs:
           build-args: |
             VERSION=${{ env.VERSION }}
             COMMIT=${{ env.SHA }}
-          cache-from: type=gha,scope=fork-amd64
-          cache-to: type=gha,mode=max,scope=fork-amd64
-      - run: scripts/smoke-production-image.sh "$IMAGE:sha-$SHA" "$SHA" "$VERSION" amd64
+          cache-from: type=gha,scope=fork-arm64
+          cache-to: type=gha,mode=max,scope=fork-arm64
+      - run: scripts/smoke-production-image.sh "$IMAGE:sha-$SHA" "$SHA" "$VERSION" arm64
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
