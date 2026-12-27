@@ -47,7 +47,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-it('saves a draft step to Ideas instead, with its text', async () => {
+it('saves a draft step to Ideas and back without losing its accounts', async () => {
 	let saved: Save | undefined;
 	vi.spyOn(client, 'PUT').mockImplementation(async (_path, options) => {
 		// SAFETY: The editor only sends workflow saves through PUT.
@@ -75,4 +75,13 @@ it('saves a draft step to Ideas instead, with its text', async () => {
 		name: 'Save idea',
 		inputs: { text: { literal: 'The script' }, type: { literal: 'video' } }
 	});
+
+	await page.getByLabelText('Save to', { exact: true }).click();
+	await page.getByRole('option', { name: 'Posts', exact: true }).click();
+	await expect
+		.poll(() => saved!.definition.steps![0], { timeout: 5000 })
+		.toMatchObject({
+			kind: 'create_draft',
+			inputs: { text: { literal: 'The script' }, account_ids: { literal: ['account'] } }
+		});
 });

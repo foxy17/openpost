@@ -4,10 +4,17 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import Choice from './choice.svelte';
 	import type { Step } from './api';
-	import { switchSave } from './save-idea';
+	import { switchSave, type SaveKind } from './save-idea';
 
 	let { step, onchange }: { step: Step; onchange: (edit: (target: Step) => void) => void } =
 		$props();
+	/** Settings of the place not chosen, by step, so changing your mind loses nothing. */
+	const kept = new Map<string, Step['inputs']>();
+	function choose(kind: SaveKind) {
+		kept.set(`${step.id}:${step.kind}`, $state.snapshot(step.inputs));
+		const settings = structuredClone(kept.get(`${step.id}:${kind}`));
+		onchange((target) => switchSave(target, kind, settings));
+	}
 </script>
 
 <div class="space-y-2">
@@ -20,8 +27,7 @@
 			{ value: 'save_idea', label: m.common_ideas() }
 		]}
 		onchange={(kind) => {
-			if (kind !== step.kind && (kind === 'create_draft' || kind === 'save_idea'))
-				onchange((target) => switchSave(target, kind));
+			if (kind !== step.kind && (kind === 'create_draft' || kind === 'save_idea')) choose(kind);
 		}}
 	/>
 </div>

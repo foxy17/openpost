@@ -80,7 +80,12 @@
 					}
 				]
 			: []),
-		...(!linked && !item.draft_text && item.text && !item.source_url && !item.source_excerpt
+		...(!linked &&
+		!video &&
+		!item.draft_text &&
+		item.text &&
+		!item.source_url &&
+		!item.source_excerpt
 			? [
 					{
 						kind: 'item' as const,

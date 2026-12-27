@@ -1,6 +1,7 @@
 package workflows
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -342,7 +343,7 @@ func previewOutput(step Step, inputs map[string]any) map[string]any {
 		output["id"] = "preview-" + step.ID
 		output["title"] = inputs["title"]
 		output["text"] = inputs["text"]
-		output["type"] = inputs["type"]
+		output["type"] = cmp.Or(textInput(inputs, "type"), "video")
 		output["url"] = ""
 	case KindLinkReport:
 		output["clicks"] = float64(25)

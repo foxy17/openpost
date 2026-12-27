@@ -27,5 +27,6 @@ func TestSaveIdeaStepNeedsTextAndAKnownType(t *testing.T) {
 func TestSaveIdeaPreviewShowsTheTextWithoutAnID(t *testing.T) {
 	t.Parallel()
 	output := previewOutput(Step{ID: "idea", Kind: KindSaveIdea}, map[string]any{"title": "Lighthouse", "text": "Script", "type": "video"})
+	require.Equal(t, "video", previewOutput(Step{Kind: KindSaveIdea}, map[string]any{"text": "Script"})["type"], "a preview must match the run")
 	require.Equal(t, map[string]any{"preview": true, "id": "preview-idea", "title": "Lighthouse", "text": "Script", "type": "video", "url": ""}, output)
 }

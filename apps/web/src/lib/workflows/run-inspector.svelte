@@ -8,7 +8,8 @@
 	import {
 		workflowQueryOptions,
 		workflowRunQueryOptions,
-		openPostQueryKeys
+		openPostQueryKeys,
+		scratchpadKey
 	} from '@openpost/query-catalog';
 	import { queryClient } from '#lib/query/client.ts';
 	import { ui } from '#lib/stores/ui.svelte.ts';
@@ -85,6 +86,7 @@
 				refetchType: 'none'
 			});
 			ui.invalidatePublications({ workspaceId: workspaceID });
+			void queryClient.invalidateQueries({ queryKey: scratchpadKey(workspaceID) });
 		});
 	});
 	const approval = $derived(

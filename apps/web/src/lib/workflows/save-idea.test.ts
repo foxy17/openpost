@@ -36,11 +36,15 @@ describe('save idea', () => {
 		});
 		// Accounts belong to posts.
 		expect(step.inputs.account_ids).toBeUndefined();
-		switchSave(step, 'create_draft');
+		switchSave(step, 'create_draft', { account_ids: { literal: ['account'] } });
 		expect(step).toMatchObject({
 			kind: 'create_draft',
 			name: 'Create draft',
-			inputs: { title: { literal: 'Lighthouse' }, text: { reference: 'source.body' } }
+			inputs: {
+				title: { literal: 'Lighthouse' },
+				text: { reference: 'source.body' },
+				account_ids: { literal: ['account'] }
+			}
 		});
 		expect(step.inputs.type).toBeUndefined();
 	});
@@ -62,6 +66,17 @@ describe('save idea', () => {
 		copy.inputs = { source_publication_id: { literal: 'post' }, source_revision: { literal: 1 } };
 		expect(canSwitchSave([copy], copy)).toBe(false);
 		expect(canSwitchSave([], newStep('ai_text'))).toBe(false);
+	});
+	it.each(['url', 'type', 'id'])('does not switch an idea whose %s is used later', (field) => {
+		const idea: Step = { ...newStep('save_idea'), id: 'save' };
+		const uses = (field: string): Step => ({
+			id: 'after',
+			name: 'After',
+			kind: 'text',
+			inputs: { text: { literal: `See {{save.${field}}}` } }
+		});
+		expect(canSwitchSave([idea, uses(field)], idea)).toBe(false);
+		expect(canSwitchSave([idea, uses('text')], idea)).toBe(true);
 	});
 	it('links a finished step to what it saved', () => {
 		const state = 'succeeded';
