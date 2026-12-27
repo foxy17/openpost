@@ -32,6 +32,7 @@ type WorkflowRunSummary struct {
 type WorkflowStepSummary struct {
 	StepID string `json:"step_id"`
 	State  string `json:"state"`
+	Round  int    `json:"round,omitempty"`
 }
 
 func (s *Service) RunSummaries(ctx context.Context, actor workspaceaccess.ActorFacts, workspaceID, workflowID string) ([]WorkflowRunSummary, error) {
@@ -40,7 +41,7 @@ func (s *Service) RunSummaries(ctx context.Context, actor workspaceaccess.ActorF
 	query := s.db.NewSelect().
 		Column("id", "workflow_id", "workspace_id", "workflow_name", "workflow_revision", "mode", "state", "revision", "definition_json", "current_step_id", "error", "wake_at", "created_at", "updated_at").
 		ColumnExpr(`(SELECT COALESCE(jsonb_agg(CASE WHEN jsonb_typeof(value) = 'object'
-   THEN jsonb_build_object('step_id', value->'step_id', 'state', value->'state') ELSE value END ORDER BY position), '[]'::jsonb)
+   THEN jsonb_build_object('step_id', value->'step_id', 'state', value->'state', 'round', COALESCE(value->'round', '0'::jsonb)) ELSE value END ORDER BY position), '[]'::jsonb)
    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(results_json) = 'null' THEN '[]'::jsonb ELSE results_json END) WITH ORDINALITY AS result(value, position)) AS results_json`)
 	records, err := s.listRuns(ctx, actor, workspaceID, workflowID, query)
 	if err != nil {

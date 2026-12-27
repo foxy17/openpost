@@ -62,7 +62,10 @@ func (s *Service) executeRun(ctx context.Context, id string) error {
 	if len(remaining) == 0 {
 		return s.finishRunStep(ctx, record, run.Steps, remaining, StateSucceeded, "", nil)
 	}
-	return s.advanceRun(ctx, record, &run, remaining, authority)
+	if remaining[0].Kind == KindRepeat {
+		return s.advanceRepeat(ctx, record, &run, remaining)
+	}
+	return s.advanceStep(ctx, record, &run, remaining, authority)
 }
 
 func (s *Service) advanceRun(ctx context.Context, record runRecord, run *Run, remaining []Step, authority workspaceaccess.StoredAuthority) error {

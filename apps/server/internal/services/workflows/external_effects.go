@@ -183,9 +183,7 @@ func (s *Service) reserveAIUsage(ctx context.Context, usage *usageRecord) error 
 	}
 	return organizationguard.WithWorkspace(ctx, s.db, usage.WorkspaceID, func(ctx context.Context, tx bun.IDB) error {
 		if s.aiMonthlyCalls > 0 {
-			now := usage.CreatedAt
-			month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-			count, err := tx.NewSelect().Model((*usageRecord)(nil)).Where("workspace_id = ? AND created_at >= ? AND created_at < ?", usage.WorkspaceID, month, month.AddDate(0, 1, 0)).Count(ctx)
+			count, err := monthlyAICalls(ctx, tx, usage.WorkspaceID, usage.CreatedAt)
 			if err != nil {
 				return err
 			}
@@ -196,6 +194,12 @@ func (s *Service) reserveAIUsage(ctx context.Context, usage *usageRecord) error 
 		_, err := tx.NewInsert().Model(usage).Exec(ctx)
 		return err
 	})
+}
+
+func monthlyAICalls(ctx context.Context, db bun.IDB, workspaceID string, now time.Time) (int64, error) {
+	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	count, err := db.NewSelect().Model((*usageRecord)(nil)).Where("workspace_id = ? AND created_at >= ? AND created_at < ?", workspaceID, month, month.AddDate(0, 1, 0)).Count(ctx)
+	return int64(count), err
 }
 
 func (s *Service) generateOutput(ctx context.Context, step Step, usage usageRecord, inputs map[string]any, options aiStepOptions) (ai.GenerateResult, map[string]any, error) {
