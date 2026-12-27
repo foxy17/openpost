@@ -60,11 +60,11 @@ const GAP = 56;
 const PITCH = CARD.width + GAP;
 const FRAME = { side: 24, top: 60, bottom: 52 };
 const ENDING = { width: 88, height: 24 };
-const EXIT_SHIFT = 15;
+const EXIT_SHIFT = 20;
 /** Two lines that go down next to each other need room for a button on each. */
 const COLUMN_SHIFT = 56;
-/** Between the cards and a line beside them, and between two such lines. */
-const LANE = 28;
+/** Between the cards and a line beside them, and between two such lines: room for a finger. */
+const LANE = 44;
 const GROUP_SIZE = 3;
 const MIN_COLUMNS_BESIDE_FRAME = 5;
 
@@ -269,15 +269,24 @@ export function canvasMap(definition: Definition, { columns, folds, offsets }: C
 		}));
 		if (inline) {
 			const at = paths.indexOf(filled[0]);
-			return sequence(filled[0].steps, rows, [besideEnding(card, rows, exits, at)], true, parent);
+			const [next] = filled[0].steps;
+			const wraps = full(rows) || !isPlain(next);
+			const end = besideEnding(card, rows, exits, at, wraps);
+			return sequence(filled[0].steps, rows, [end], true, parent);
 		}
 		if (router) for (const [i, exit] of exits.entries()) Object.assign(exit, { row: i, label: '' });
 		return crossing ? across(card, rows, exits) : along(card, rows, paths, exits, final, parent);
 	}
 
 	/** One path goes on in the row and the other ends the run right below the card. */
-	function besideEnding({ box }: CanvasNode, rows: Rows, exits: End[], at: number): End {
-		const wraps = full(rows);
+	function besideEnding(
+		{ box }: CanvasNode,
+		rows: Rows,
+		exits: End[],
+		at: number,
+		/** The path goes on below, or starts with a step that may do so. */
+		wraps: boolean
+	): End {
 		const shift = wraps ? COLUMN_SHIFT : 0;
 		const drop = wraps ? GAP : GAP / 2;
 		rows.height = Math.max(rows.height, box.height + drop + ENDING.height);
@@ -356,10 +365,11 @@ export function canvasMap(definition: Definition, { columns, folds, offsets }: C
 		}
 		// The last path has nothing below it. The others go down beside the cards.
 		let { right } = edges();
+		let behind = left;
 		const passing = (end: End, back: boolean): End => {
 			const start = nodes.find((node) => node.id === end.from)?.box.x ?? 0;
 			if (end.lane !== undefined && end.lane < start) return end;
-			return { ...end, lane: back ? left - LANE : (right += LANE) };
+			return { ...end, lane: back ? (behind -= LANE) : (right += LANE) };
 		};
 		const meeting = tails.flatMap(({ ends, back }, i) =>
 			lowest && i === tails.length - 1 ? ends : ends.map((end) => passing(end, back))

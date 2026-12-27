@@ -260,6 +260,11 @@ const workflows = {
 		next
 	],
 	'an empty branch in a branch': [branch([step('y'), branch([], [], 'inner')], list('n', 2)), next],
+	'an empty branch after two steps': [
+		branch([...list('y', 2), branch([], [], 'inner')], list('n', 1)),
+		next
+	],
+	'a branch first at the end': [branch([branch(list('a', 2), list('b', 1), 'inner')], [])],
 	'routes without steps': [step('s'), router([[], [], []]), next],
 	'some routes with steps': [router([list('a', 2), [], list('b', 1)]), next],
 	'a route for the rest': [
@@ -316,7 +321,7 @@ describe.each(Object.entries(workflows))('lines with %s', (_, steps) => {
 				.slice(i + 1)
 				.filter(
 					({ path }) =>
-						Math.abs(path.button.x - button.x) < 24 && Math.abs(path.button.y - button.y) < 24
+						Math.abs(path.button.x - button.x) < 40 && Math.abs(path.button.y - button.y) < 40
 				)
 				.map((other) => `${id} on ${other.id}`)
 		]);

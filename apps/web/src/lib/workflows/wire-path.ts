@@ -60,7 +60,7 @@ export function wirePath(
 	const forward = b.x >= a.x;
 	if (level && (right(from) <= to.x || right(to) <= from.x)) {
 		// Moved here by hand, a card may be too low for exits that were made for its width.
-		const drop = Math.sign(shift) * Math.min(Math.abs(shift), from.height / 4);
+		const drop = Math.sign(shift) * Math.min(Math.abs(shift), from.height / 2 - EDGE);
 		const start = { x: forward ? right(from) : from.x, y: a.y + drop };
 		const end = { x: forward ? to.x : right(to), y: b.y + drop };
 		// An ending is placed at its own exit already.

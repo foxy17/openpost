@@ -993,13 +993,15 @@
 					parsed.data
 				);
 				runContexts = { ...runContexts, [run.id]: { definition, data: { source: parsed.data } } };
-				selectedRun = run.id;
-				if (kind === 'preview' && inspector && selectedID !== 'source') {
+				if (kind === 'preview' && inspector && panel !== 'runs' && selectedID !== 'source') {
+					selectedRun = run.id;
 					awaited = { run: run.id, step: selectedID };
 					pane = 'output';
 					return;
 				}
-				showRun(run.id);
+				awaited = undefined;
+				// Someone may have opened another run in the meantime.
+				if (panel !== 'runs' || following) showRun(run.id);
 				panel = 'runs';
 			}
 		} catch (cause) {
