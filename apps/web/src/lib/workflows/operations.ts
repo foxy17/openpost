@@ -69,7 +69,7 @@ export function duplicateStep(original: Step): Step {
 			else value.literal = literal(value.literal);
 		}
 		for (const [key, value] of Object.entries(step.inputs ?? {})) {
-			if (step.kind === 'code' && key === 'code') continue;
+			if ((step.kind === 'code' || step.kind === 'python') && key === 'code') continue;
 			if (value.reference) value.reference = reference(value.reference);
 			else value.literal = literal(value.literal);
 		}

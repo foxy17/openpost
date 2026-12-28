@@ -26,4 +26,14 @@ Data steps can edit fields, parse JSON, filter/sort/limit lists, merge values, f
 
 **JavaScript** receives `input` and returns a JSON value. It has a two-second deadline and a 32 MiB heap, with no network, file, or environment access. Use **HTTP request** for API calls.
 
+**Python** runs a script that defines `run(input)` and returns a JSON value. It can open public HTTPS sites and import packages your administrator installed. Printed text appears as `logs`. Self-hosted servers need the [Python containers](/self-hosting/python). Only workspace admins can save a workflow with a Python step.
+
+```python
+import requests
+
+def run(input):
+    page = requests.get("https://example.com/updates.json", timeout=20)
+    return {"titles": [item["title"] for item in page.json()]}
+```
+
 See [Turn an API response into a post](/workflows/examples/api-to-post) for a short transformation.

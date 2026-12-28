@@ -4,6 +4,7 @@
 	import { Button } from '@openpost/ui/components/button';
 	import InlineNotice from '#lib/components/inline-notice.svelte';
 	import AIPrices from './AIPrices.svelte';
+	import PythonPackages from './PythonPackages.svelte';
 	import AISpend from './AISpend.svelte';
 	import ProviderHealth from './ProviderHealth.svelte';
 	import InstanceAdminOverview from '#lib/components/instance-admin-overview.svelte';
@@ -79,6 +80,7 @@
 	{#if active && userID}
 		<AISpend {userID} />
 		<AIPrices {userID} />
+		<PythonPackages {userID} />
 	{/if}
 	{#if hosted && active && userID}
 		<ProviderHealth {userID} />
@@ -89,8 +91,9 @@
 		{#if error}
 			<InlineNotice tone={status ? 'warning' : 'error'} message={error}>
 				{#snippet actions()}
-					<Button variant="outline" size="sm" onclick={retryUpdateStatus}>{m.common_retry()}</Button
-					>
+					<Button variant="outline" size="sm" onclick={retryUpdateStatus}>
+						{m.common_retry()}
+					</Button>
 				{/snippet}
 			</InlineNotice>
 		{/if}
@@ -132,9 +135,11 @@
 				{:else if status.state === 'disabled'}
 					<InlineNotice
 						tone="info"
-						message={status.disabled_reason === 'managed_edition'
-							? m.settings_instance_managed_release_checks()
-							: m.settings_instance_disabled()}
+						message={
+							status.disabled_reason === 'managed_edition'
+								? m.settings_instance_managed_release_checks()
+								: m.settings_instance_disabled()
+						}
 					/>
 				{:else if status.state === 'development'}
 					<InlineNotice tone="info" message={m.settings_instance_development()} />
@@ -156,8 +161,8 @@
 						<dd class="mt-1 font-medium">
 							{status.configured_enabled ? m.settings_value_enabled() : m.settings_value_disabled()}
 							<span class="font-normal text-muted-foreground">
-								· {configurationSourceLabel(status.configuration_source)}</span
-							>
+								· {configurationSourceLabel(status.configuration_source)}
+							</span>
 						</dd>
 					</div>
 					<div class="min-w-0">
@@ -168,8 +173,8 @@
 							{status.effective_enabled ? m.settings_value_enabled() : m.settings_value_disabled()}
 							{#if status.requires_restart}
 								<span class="font-normal text-warning-foreground">
-									· {m.settings_configuration_pending()}</span
-								>
+									· {m.settings_configuration_pending()}
+								</span>
 							{/if}
 						</dd>
 					</div>

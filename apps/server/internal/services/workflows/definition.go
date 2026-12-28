@@ -149,6 +149,9 @@ func validateStep(step Step, available map[string]bool, complete bool) error {
 	if err := validateAIStepOptions(step); err != nil {
 		return err
 	}
+	if err := validatePythonStep(step); err != nil {
+		return err
+	}
 	if !complete {
 		return nil
 	}
@@ -164,10 +167,10 @@ func validateBranches(step Step, complete bool) error {
 	return validateRouter(step, complete)
 }
 func validateStepBinding(kind, name string, binding Value, available map[string]bool, complete bool) error {
-	if kind == KindCode && name == "code" {
+	if authoredCode(kind, name) {
 		code, ok := binding.Literal.(string)
 		if !ok || binding.Reference != "" || len(code) > MaxTextBytes {
-			return invalid("JavaScript must be authored directly, with data passed through Input")
+			return invalid("code must be authored directly, with data passed through Input")
 		}
 		return nil
 	}
@@ -276,7 +279,7 @@ var requiredInputs = map[string][]string{
 	KindDraft: {"text"}, KindBuild: {"text"}, KindApproval: {"publication_id"}, KindSchedule: {"publication_id", "revision", "minutes"},
 	KindHTTP: {"url", "method"}, KindCode: {"code"}, KindAIText: {"text"}, KindAIDecision: {"text", "instructions"}, KindAIRouter: {"text"}, KindFields: {"fields"}, KindText: {"text", "operation"}, KindJSON: {"text"}, KindFilter: {"items", "field", "operator", "right"}, KindSort: {"items", "field"}, KindLimit: {"items", "limit"}, KindMerge: {"first", "second"}, KindDate: {"date", "format"}, KindURL: {"url", "campaign", "source", "medium"}, KindFeed: {"url"},
 	KindPrivateReply: {"engagement_id", "text", "delivery"}, KindCommentHandoff: {"engagement_id"}, KindCommentReply: {"engagement_id", "text", "delivery"}, KindReply: {"rendition_id", "text"}, KindWait: {"minutes"}, KindCondition: {"left", "operator", "right"}, KindMetrics: {"rendition_id"},
-	KindCreateLink: {"destination"}, KindLinkReport: {}, KindRepeat: {}, KindSaveIdea: {"text"},
+	KindCreateLink: {"destination"}, KindLinkReport: {}, KindRepeat: {}, KindSaveIdea: {"text"}, KindPython: {"code"},
 }
 
 func validateRequiredInputs(step Step) error {
@@ -364,7 +367,7 @@ func resolveInputs(step Step, values map[string]any) (map[string]any, error) {
 			result[field] = value
 			continue
 		}
-		if step.Kind == KindCode && field == "code" {
+		if authoredCode(step.Kind, field) {
 			result[field] = binding.Literal
 			continue
 		}
@@ -440,6 +443,7 @@ var stepOutputFields = map[string][]string{
 	KindAIDecision:   {"matched", "probability", "reason", "usage.*"},
 	KindHTTP:         {"status", "body.*", "headers.*"},
 	KindCode:         {"data.*"},
+	KindPython:       {"data.*", "logs"},
 	KindJSON:         {"data.*"},
 	KindMerge:        {"data.*"},
 	KindFilter:       {"items.*", "count"},
@@ -516,8 +520,13 @@ func isEmptyText(value any) bool {
 	return ok && strings.TrimSpace(text) == ""
 }
 
+// authoredCode fields are programs: they never take values from run data.
+func authoredCode(kind, field string) bool {
+	return field == "code" && (kind == KindCode || kind == KindPython)
+}
+
 func jsonInput(kind, field string) bool {
-	return kind == KindFields && field == "fields" || kind == KindHTTP && (field == "headers" || field == "query") || kind == KindCode && field == "data" || slices.Contains([]string{KindFilter, KindSort, KindLimit}, kind) && field == "items" || kind == KindMerge && (field == "first" || field == "second")
+	return kind == KindFields && field == "fields" || kind == KindHTTP && (field == "headers" || field == "query") || (kind == KindCode || kind == KindPython) && field == "data" || slices.Contains([]string{KindFilter, KindSort, KindLimit}, kind) && field == "items" || kind == KindMerge && (field == "first" || field == "second")
 }
 
 func validateCommentSource(source Source) error {

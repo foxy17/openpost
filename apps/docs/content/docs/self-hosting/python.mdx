@@ -1,0 +1,31 @@
+---
+title: Python steps
+description: Let workflows run Python scripts with packages from PyPI.
+icon: Code
+---
+
+Workflow [Python steps](/workflows/variables#transform-data) run in their own containers. Without them, OpenPost hides the step.
+
+## Add the containers
+
+Copy [`deploy/python-runner/compose.yml`](https://github.com/foxy17/openpost/blob/custom/deploy/python-runner/compose.yml) next to your Compose file as `python-runner.yml`. Your OpenPost service must be called `openpost` and run as user 1000, as in the default setup. Then start both files together:
+
+```bash
+docker compose -f docker-compose.yml -f python-runner.yml up -d
+```
+
+This restarts OpenPost once. If workers run in a separate container, mount the `openpost_python_socket` volume there too.
+
+## Install a package
+
+1. Open **Settings → Instance** and find **Python packages**.
+2. Enter a PyPI name, such as `requests`, or a version, such as `requests==2.32.0`.
+3. Choose **Check** to see everything that would be installed, then **Install**.
+
+Only an instance administrator can do this. Packages must offer a ready-made wheel, because building one would run its code during installation. Installing a newer version keeps the older one, so **Use** switches back.
+
+## What scripts can reach
+
+Scripts can open public HTTPS sites. They cannot reach OpenPost, its database, its keys, your private network or other scripts. Each one runs as its own user with up to 768 MB of memory, and its files are deleted afterwards. A step can set a timeout of up to 300 seconds.
+
+A package can read what a script receives and send it to a public site. Install only packages you trust, and keep secrets out of step data.

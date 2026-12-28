@@ -42,6 +42,7 @@ import (
 	"github.com/openpost/backend/internal/netguard"
 	operationallogging "github.com/openpost/backend/internal/operational/logging"
 	"github.com/openpost/backend/internal/platform"
+	"github.com/openpost/backend/internal/pythonrunner"
 	"github.com/openpost/backend/internal/queue"
 	"github.com/openpost/backend/internal/services/accountavatar"
 	"github.com/openpost/backend/internal/services/accountfeatures"
@@ -103,6 +104,7 @@ import (
 	"github.com/openpost/backend/internal/services/publicurl"
 	"github.com/openpost/backend/internal/services/publisher"
 	"github.com/openpost/backend/internal/services/publishingconnections"
+	"github.com/openpost/backend/internal/services/pythonpackages"
 	"github.com/openpost/backend/internal/services/ratelimit"
 	repostservice "github.com/openpost/backend/internal/services/reposts"
 	"github.com/openpost/backend/internal/services/repurpose"
@@ -956,6 +958,7 @@ func main() {
 	workflowService.SetAI(contentGenerator, cfg.TextGenerationModel)
 	workflowService.SetAILimits(cfg.WorkflowsAIEnabled, cfg.WorkflowsAIMonthlyCalls)
 	workflowService.SetDecisionAI(decisionGenerator, cfg.EffectiveDecisionModel())
+	workflowService.SetPython(pythonpackages.New(db, pythonrunner.NewClient(pythonrunner.SocketPath)))
 	features := accountfeatures.NewService(db, providers, &accountfeatures.EntitlementPlanPolicy{Entitlements: entitlementService})
 	if telegramConnectionService != nil {
 		features.SetAnalyticsSource(capabilities.ProviderTelegram, telegramConnectionService)

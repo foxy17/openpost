@@ -8,6 +8,7 @@
 	import {
 		addAICalls,
 		workflowRunQueryOptions,
+		workflowPythonQueryOptions,
 		workflowRunSummariesQueryOptions
 	} from '@openpost/query-catalog';
 	import type { SocialAccount } from '@openpost/query-catalog';
@@ -353,8 +354,15 @@
 	});
 	const issues = $derived(workflowIssues(doc.definition, inputData.source));
 	const builderConfig = createQuery(() => publicationBuilderConfigQuery());
+	const python = createQuery(() =>
+		workflowPythonQueryOptions(workflowQueryAPI, initial.workspace_id)
+	);
 	const readiness = $derived(
-		workflowReadiness(doc.definition, { aiAvailable: builderConfig.data?.available, accounts })
+		workflowReadiness(doc.definition, {
+			aiAvailable: builderConfig.data?.available,
+			accounts,
+			python: python.data
+		})
 	);
 	const stepReadiness = $derived(readiness.filter((item) => item.node === selectedID));
 	// Readiness marks nodes on the canvas without blocking previews, which never need AI or accounts.
@@ -1035,22 +1043,28 @@
 
 {#snippet errorNotice()}
 	<div id="workflow-inspector-error" class="border-b p-2">
-		<InlineNotice tone="error" message={error}
-			>{#snippet actions()}{#if draftSave.failed}<Button
-						size="sm"
-						variant="outline"
-						onclick={() => void save().catch(() => {})}>{m.workflows_retry_save()}</Button
-					><Button size="sm" variant="ghost" onclick={reloadSaved}
-						>{m.workflows_reload_saved()}</Button
-					>{:else if untestedNotice}<Button
+		<InlineNotice tone="error" message={error}>
+			{#snippet actions()}
+				{#if draftSave.failed}
+					<Button size="sm" variant="outline" onclick={() => void save().catch(() => {})}>
+						{m.workflows_retry_save()}
+					</Button><Button size="sm" variant="ghost" onclick={reloadSaved}>
+						{m.workflows_reload_saved()}
+					</Button>
+				{:else if untestedNotice}
+					<Button
 						size="sm"
 						variant="outline"
 						onclick={() => {
 							moveTo(untested);
 							void tick().then(placeFocus);
-						}}>{m.workflows_open_step({ step: nodeName(untested) })}</Button
-					>{/if}{/snippet}</InlineNotice
-		>
+						}}
+					>
+						{m.workflows_open_step({ step: nodeName(untested) })}
+					</Button>
+				{/if}
+			{/snippet}
+		</InlineNotice>
 	</div>
 {/snippet}
 
@@ -1061,11 +1075,13 @@
 		class="[@media(pointer:coarse)]:size-11"
 		{disabled}
 		onclick={run}
-		aria-keyshortcuts={icon === 'undo'
-			? 'Control+Z Meta+Z'
-			: 'Control+Shift+Z Meta+Shift+Z Control+Y'}
-		aria-label={label}><ThemeIcon role={icon} class="size-4" /></Button
+		aria-keyshortcuts={
+			icon === 'undo' ? 'Control+Z Meta+Z' : 'Control+Shift+Z Meta+Shift+Z Control+Y'
+		}
+		aria-label={label}
 	>
+		<ThemeIcon role={icon} class="size-4" />
+	</Button>
 {/snippet}
 
 <svelte:window onkeydown={shortcut} />
@@ -1076,9 +1092,9 @@
 	<header
 		class="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 border-b bg-card px-3 py-2 sm:flex sm:flex-wrap"
 	>
-		<Button variant="ghost" size="icon-sm" href="/workflows" aria-label={m.workflows_back()}
-			><ThemeIcon role="arrow-left" class="size-4" /></Button
-		>
+		<Button variant="ghost" size="icon-sm" href="/workflows" aria-label={m.workflows_back()}>
+			<ThemeIcon role="arrow-left" class="size-4" />
+		</Button>
 		<h1 class="sr-only">{doc.name || m.workflows_name()}</h1>
 		<Input
 			id="workflow-name"
@@ -1089,9 +1105,9 @@
 			maxlength={100}
 			oninput={(event) => change((next) => (next.name = event.currentTarget.value))}
 		/>
-		{#if !inspector}<span class="shrink-0 text-xs text-muted-foreground" aria-live="polite"
-				>{saveStatus}</span
-			>{/if}
+		{#if !inspector}
+			<span class="shrink-0 text-xs text-muted-foreground" aria-live="polite">{saveStatus}</span>
+		{/if}
 		<div class="col-span-3 flex flex-wrap items-center justify-between gap-2 sm:contents">
 			<div class="flex items-center gap-1 sm:ms-auto">
 				<Tabs.Root
@@ -1133,9 +1149,9 @@
 									aria-label={m.workflows_active()}
 									bind:checked={() => record.enabled, (on) => void action(on ? 'publish' : 'pause')}
 								/>
-								<span class={record.enabled ? '' : 'text-muted-foreground'} aria-hidden="true"
-									>{record.enabled ? m.workflows_active() : m.workflows_paused()}</span
-								>
+								<span class={record.enabled ? '' : 'text-muted-foreground'} aria-hidden="true">
+									{record.enabled ? m.workflows_active() : m.workflows_paused()}
+								</span>
 							</label>
 						{/snippet}
 					</Tip>
@@ -1152,9 +1168,11 @@
 			</div>
 		</div>
 	</header>
-	{#if record.source_error}<div class="border-b p-2">
+	{#if record.source_error}
+		<div class="border-b p-2">
 			<InlineNotice tone="error" message={record.source_error} />
-		</div>{/if}
+		</div>
+	{/if}
 	{#if error && !inspector}{@render errorNotice()}{/if}
 	<main class="relative flex min-h-0 flex-1" bind:clientWidth={mainWidth}>
 		<div class="flex min-h-0 min-w-0 flex-1" inert={inspector && (expanded || phone.current)}>
@@ -1162,32 +1180,32 @@
 				<div class="flex min-w-0 flex-1 flex-col md:flex-row">
 					<aside class="min-h-0 shrink-0 md:w-60 md:overflow-y-auto md:border-e md:bg-card md:p-2">
 						<h2 class="sr-only">{m.workflows_runs()}</h2>
-						{#if runsQuery.error}<InlineNotice
+						{#if runsQuery.error}
+							<InlineNotice
 								tone="error"
 								message={readQueryErrorMessage(runsQuery.error) || m.workflows_load_failed()}
-								>{#snippet actions()}<Button
-										variant="outline"
-										size="sm"
-										onclick={() => runsQuery.refetch()}>{m.common_retry()}</Button
-									>{/snippet}</InlineNotice
-							>{:else if runsQuery.isPending}<PageLoading
-								layout="list"
-								items={3}
-								label={m.common_loading()}
-							/>{/if}
-						{#if runsQuery.data?.length}<RunHistory
-								runs={runsQuery.data}
-								selected={selectedRun}
-								onselect={showRun}
-							/>{:else if runsQuery.isSuccess}<p
-								class="p-3 text-sm leading-6 text-muted-foreground"
 							>
+								{#snippet actions()}
+									<Button variant="outline" size="sm" onclick={() => runsQuery.refetch()}>
+										{m.common_retry()}
+									</Button>
+								{/snippet}
+							</InlineNotice>
+						{:else if runsQuery.isPending}
+							<PageLoading layout="list" items={3} label={m.common_loading()} />
+						{/if}
+						{#if runsQuery.data?.length}
+							<RunHistory runs={runsQuery.data} selected={selectedRun} onselect={showRun} />
+						{:else if runsQuery.isSuccess}
+							<p class="p-3 text-sm leading-6 text-muted-foreground">
 								{noRunsHelp}
-							</p>{/if}
+							</p>
+						{/if}
 					</aside>
 					<div class="relative min-h-0 min-w-0 flex-1">
 						<!-- Keep the immutable run alive while its canvas is torn down after query selection changes. -->
-						{#each inspectedRun ? [inspectedRun] : [] as run (run.id)}<Canvas
+						{#each inspectedRun ? [inspectedRun] : [] as run (run.id)}
+							<Canvas
 								bind:this={canvas}
 								definition={run.definition}
 								{columns}
@@ -1200,22 +1218,27 @@
 								readonly
 								onselect={openStep}
 								onretry={retryStep}
-							/>{:else}{#if runQuery.error}<div class="p-3">
+							/>
+						{:else}
+							{#if runQuery.error}
+								<div class="p-3">
 									<InlineNotice
 										tone="error"
 										message={readQueryErrorMessage(runQuery.error) || m.workflows_load_failed()}
-										>{#snippet actions()}<Button
-												variant="outline"
-												size="sm"
-												onclick={() => runQuery.refetch()}>{m.common_retry()}</Button
-											>{/snippet}</InlineNotice
 									>
-								</div>{:else if selectedRun || latestRun}<PageLoading
-									layout="list"
-									items={3}
-									label={m.common_loading()}
-								/>{/if}{/each}
-						{#if inspectedRun}<Button
+										{#snippet actions()}
+											<Button variant="outline" size="sm" onclick={() => runQuery.refetch()}>
+												{m.common_retry()}
+											</Button>
+										{/snippet}
+									</InlineNotice>
+								</div>
+							{:else if selectedRun || latestRun}
+								<PageLoading layout="list" items={3} label={m.common_loading()} />
+							{/if}
+						{/each}
+						{#if inspectedRun}
+							<Button
 								class="absolute start-3 top-3"
 								variant="outline"
 								size="sm"
@@ -1223,11 +1246,15 @@
 								onclick={() => {
 									overview = inspector || !overview;
 									inspector = false;
-								}}><RunMark state={inspectedRun.state} />{runSummary}</Button
-							>{/if}
+								}}
+							>
+								<RunMark state={inspectedRun.state} />{runSummary}
+							</Button>
+						{/if}
 					</div>
 				</div>
-			{:else}<div class="relative min-w-0 flex-1">
+			{:else}
+				<div class="relative min-w-0 flex-1">
 					<Canvas
 						bind:this={canvas}
 						{columns}
@@ -1263,15 +1290,17 @@
 										size="sm"
 										disabled={!canAdmin}
 										onclick={() => openPicker(selectedID, 'after')}
-										><ThemeIcon role="add" class="size-4" />{m.workflows_add_step()}</Button
 									>
+										<ThemeIcon role="add" class="size-4" />{m.workflows_add_step()}
+									</Button>
 								</span>
 							{/snippet}
 						</Tip>
 						<Button variant="outline" size="sm" onclick={() => canvas?.organize()}>
 							<ThemeIcon role="layout" class="size-4" />{m.workflows_organize()}
 						</Button>
-						{#if canAdmin && !tapping.current}<Button
+						{#if canAdmin && !tapping.current}
+							<Button
 								variant={picking ? 'secondary' : 'outline'}
 								size="sm"
 								aria-pressed={picking}
@@ -1279,25 +1308,37 @@
 									if (picking) return stopPicking();
 									inspector = false;
 									picking = true;
-								}}><ThemeIcon role="check" class="size-4" />{m.workflows_select_steps()}</Button
-							>{/if}
-						{#if picking && !picked.length}<span
+								}}
+							>
+								<ThemeIcon role="check" class="size-4" />{m.workflows_select_steps()}
+							</Button>
+						{/if}
+						{#if picking && !picked.length}
+							<span
 								class="rounded bg-background/90 px-2 py-1 text-xs text-muted-foreground"
-								role="status">{m.workflows_select_help()}</span
-							>{:else if Object.keys(offsets).length}<span
+								role="status"
+							>
+								{m.workflows_select_help()}
+							</span>
+						{:else if Object.keys(offsets).length}
+							<span
 								class="max-w-sm rounded bg-background/90 px-2 py-1 text-xs text-muted-foreground"
 								role="status"
-								>{layoutStored
-									? m.version_saved_in_browser()
-									: m.workflows_layout_session_only()}</span
-							>{/if}
-						{#if canvasIssues.length}<Button
+							>
+								{layoutStored ? m.version_saved_in_browser() : m.workflows_layout_session_only()}
+							</span>
+						{/if}
+						{#if canvasIssues.length}
+							<Button
 								variant="outline"
 								size="sm"
 								class="text-destructive"
 								onclick={() => configure(canvasIssues[0].node)}
-								><ProtectedIcon icon="warning" class="size-4" />{m.common_needs_attention()} · {canvasIssues.length}</Button
-							>{/if}
+							>
+								<ProtectedIcon icon="warning" class="size-4" />{m.common_needs_attention()} ·
+								{canvasIssues.length}
+							</Button>
+						{/if}
 					</div>
 					<div
 						class="absolute end-3 bottom-3 flex items-center gap-2 rounded-lg border bg-card p-2 shadow-sm"
@@ -1308,8 +1349,10 @@
 							onclick={(event) => {
 								returnTo = event.currentTarget;
 								openStep('source', 'sample');
-							}}>{m.workflows_test_data()}</Button
-						><Button
+							}}
+						>
+							{m.workflows_test_data()}
+						</Button><Button
 							size="sm"
 							variant="outline"
 							disabled={busy || saving || !canAdmin}
@@ -1318,17 +1361,19 @@
 							<ThemeIcon role="eye" class="size-4" />{m.workflows_run_preview()}
 						</Button>
 					</div>
-					{#if !doc.definition.steps?.length}<div
+					{#if !doc.definition.steps?.length}
+						<div
 							class="pointer-events-none absolute inset-x-0 bottom-20 text-center text-sm text-muted-foreground"
 						>
 							{m.workflows_connect_help()}
-						</div>{/if}
-				</div>{/if}
+						</div>
+					{/if}
+				</div>
+			{/if}
 		</div>
-		{#if panel === 'runs' && overview && !inspector && selectedRun}<SidePanel
-				title={m.common_details()}
-				onclose={() => (overview = false)}
-				><RunInspector
+		{#if panel === 'runs' && overview && !inspector && selectedRun}
+			<SidePanel title={m.common_details()} onclose={() => (overview = false)}>
+				<RunInspector
 					workspaceID={initial.workspace_id}
 					runID={selectedRun}
 					brief
@@ -1337,21 +1382,25 @@
 						showRun(id);
 						void runsQuery.refetch();
 					}}
-				/></SidePanel
-			>{/if}
-		{#if panel === 'configure' && pickedSteps.length}<SelectionPanel
+				/>
+			</SidePanel>
+		{/if}
+		{#if panel === 'configure' && pickedSteps.length}
+			<SelectionPanel
 				steps={pickedSteps}
 				{wrappable}
 				readonly={!canAdmin}
 				onchange={changePicked}
 				onwrap={wrapPicked}
 				onclose={stopPicking}
-			/>{/if}
+			/>
+		{/if}
 
 		{#if picker}
 			<NodePicker
 				{sourceKind}
 				repeated={leadsIntoRepeat(selectedID, addPort)}
+				python={python.data?.available}
 				onrecipe={(id) => insertSteps(recipeSteps(id))}
 				onclose={() => (picker = false)}
 				onadd={(kind) => insertSteps([newStep(kind, sourceKind)])}
@@ -1366,7 +1415,8 @@
 
 					configure('source');
 				}}
-			/>{/if}
+			/>
+		{/if}
 		<StepWorkspace
 			bind:element={workspaceElement}
 			bind:pane
@@ -1380,23 +1430,27 @@
 			status={panel === 'runs' ? '' : saveStatus}
 			previous={beside.previous}
 			next={beside.next}
-			run={panel === 'runs'
-				? undefined
-				: {
-						label: canTestNode ? m.workflows_test_node() : m.workflows_run_preview(),
-						reason: adminOnlyReason,
-						busy: busy || resultPending,
-						start: () => void (canTestNode ? executeNode() : action('preview'))
-					}}
-			outputLabel={selectedID === 'source' && panel !== 'runs'
-				? m.workflows_test_data()
-				: m.workflows_output()}
+			run={
+				panel === 'runs'
+					? undefined
+					: {
+							label: canTestNode ? m.workflows_test_node() : m.workflows_run_preview(),
+							reason: adminOnlyReason,
+							busy: busy || resultPending,
+							start: () => void (canTestNode ? executeNode() : action('preview'))
+						}
+			}
+			outputLabel={
+				selectedID === 'source' && panel !== 'runs' ? m.workflows_test_data() : m.workflows_output()
+			}
 			flush={panel === 'runs'}
 			onmove={moveTo}
 			onadd={panel === 'configure' && canAdmin ? (port) => openPicker(selectedID, port) : undefined}
-			onrename={panel === 'configure' && step && canAdmin
-				? (name) => editStep((target) => (target.name = name))
-				: undefined}
+			onrename={
+				panel === 'configure' && step && canAdmin
+					? (name) => editStep((target) => (target.name = name))
+					: undefined
+			}
 			onclose={() => (inspector = false)}
 			onstart={placeFocus}
 			onclosed={returnFocus}
@@ -1415,34 +1469,38 @@
 		>
 			<Dialog.Content class="sm:max-w-md">
 				<Dialog.Header>
-					<Dialog.Title
-						>{readinessConfirm === 'live'
+					<Dialog.Title>
+						{readinessConfirm === 'live'
 							? m.workflows_ready_live_title()
-							: m.workflows_ready_publish_title()}</Dialog.Title
-					>
+							: m.workflows_ready_publish_title()}
+					</Dialog.Title>
 					<Dialog.Description>{m.workflows_ready_description()}</Dialog.Description>
 				</Dialog.Header>
 				<ul class="space-y-3">
-					{#each readiness as item (`${item.node}:${item.message}`)}<li
-							class="flex flex-wrap items-center justify-between gap-2 text-sm"
-						>
-							<span class="min-w-0"
-								><span class="block font-medium">{nodeName(item.node)}</span><span
-									class="block text-muted-foreground">{item.message}</span
-								></span
-							><Button
+					{#each readiness as item (`${item.node}:${item.message}`)}
+						<li class="flex flex-wrap items-center justify-between gap-2 text-sm">
+							<span class="min-w-0">
+								<span class="block font-medium">{nodeName(item.node)}</span><span
+									class="block text-muted-foreground"
+								>
+									{item.message}
+								</span>
+							</span><Button
 								size="sm"
 								variant="outline"
 								href={item.fix.href}
 								target={item.fix.external ? '_blank' : undefined}
-								rel={item.fix.external ? 'noopener noreferrer' : undefined}>{item.fix.label}</Button
+								rel={item.fix.external ? 'noopener noreferrer' : undefined}
 							>
-						</li>{/each}
+								{item.fix.label}
+							</Button>
+						</li>
+					{/each}
 				</ul>
 				<Dialog.Footer>
-					<Button variant="outline" onclick={() => (readinessConfirm = null)}
-						>{m.common_cancel()}</Button
-					><Button
+					<Button variant="outline" onclick={() => (readinessConfirm = null)}>
+						{m.common_cancel()}
+					</Button><Button
 						variant="outline"
 						onclick={() => readinessConfirm && action(readinessConfirm, true)}
 					>
@@ -1457,28 +1515,32 @@
 </div>
 
 {#snippet routerPreview()}
-	{#if selectedResult}<RouterResult
+	{#if selectedResult}
+		<RouterResult
 			step={resultRun && findStep(resultRun.definition.steps, selectedID)}
 			output={selectedResult.output}
-		/>{/if}
+		/>
+	{/if}
 {/snippet}
 {#snippet buildTestPreview()}
 	<BuildTestPreview output={buildTestOutput} {accounts} />
 {/snippet}
 
 {#snippet inspectBuildAction()}
-	{#key `${initial.workspace_id}:${selectedBuildID}`}<BuildInspection
-			workspaceID={initial.workspace_id}
-			buildID={selectedBuildID}
-		/>{/key}
+	{#key `${initial.workspace_id}:${selectedBuildID}`}
+		<BuildInspection workspaceID={initial.workspace_id} buildID={selectedBuildID} />
+	{/key}
 {/snippet}
 
 {#snippet stepFacts()}
-	{#if shownResult}{@const { run, result } = shownResult}<StepFacts
+	{#if shownResult}
+		{@const { run, result } = shownResult}
+		<StepFacts
 			{run}
 			result={{ ...result, round: result.round ?? shownRun.shown[result.step_id] }}
 			onretry={result.state === 'failed' ? retryStep : undefined}
-		/>{/if}
+		/>
+	{/if}
 {/snippet}
 
 {#snippet stepInput(heading?: Snippet)}
@@ -1487,11 +1549,13 @@
 		value={inputData}
 		groups={inputGroups}
 		references={panel === 'configure' && canAdmin && variables.current ? references : undefined}
-		hint={panel !== 'configure' || !canAdmin || !variables.current
-			? ''
-			: tapping.current
-				? m.workflows_insert_hint_touch({ field: variables.current.label })
-				: m.workflows_insert_hint({ field: variables.current.label })}
+		hint={
+			panel !== 'configure' || !canAdmin || !variables.current
+				? ''
+				: tapping.current
+					? m.workflows_insert_hint_touch({ field: variables.current.label })
+					: m.workflows_insert_hint({ field: variables.current.label })
+		}
 		{heading}
 	/>
 {/snippet}
@@ -1517,57 +1581,75 @@
 {/snippet}
 
 {#snippet stepSettings()}
-	{#if panel === 'runs'}<DataView
+	{#if panel === 'runs'}
+		<DataView
 			label={m.common_settings()}
 			value={selectedID === 'source' ? inspectedRun?.definition.source : selectedResult?.inputs}
 		/>
-	{:else}<fieldset disabled={!canAdmin} class="min-w-0 space-y-5">
-			{#if selectedID === 'source'}<SourceFields
+	{:else}
+		<fieldset disabled={!canAdmin} class="min-w-0 space-y-5">
+			{#if selectedID === 'source'}
+				<SourceFields
 					source={doc.definition.source}
 					{connections}
 					{accounts}
 					onchange={(source) => change((next) => (next.definition.source = source))}
 				/>
-			{:else if step}{#each stepReadiness as item (item.message)}<InlineNotice
-						tone="warning"
-						message={item.message}
-						>{#snippet actions()}<Button
+			{:else if step}
+				{#each stepReadiness as item (item.message)}
+					<InlineNotice tone="warning" message={item.message}>
+						{#snippet actions()}
+							<Button
 								size="sm"
 								variant="outline"
 								href={item.fix.href}
 								target={item.fix.external ? '_blank' : undefined}
-								rel={item.fix.external ? 'noopener noreferrer' : undefined}>{item.fix.label}</Button
-							>{/snippet}</InlineNotice
-					>{/each}{#key step.id}
-					{#if canSwitchSave(doc.definition.steps, step)}<SaveTarget
-							{step}
-							onchange={editStep}
-						/>{/if}
-					{#if step.kind === 'repeat'}<RepeatFields
+								rel={item.fix.external ? 'noopener noreferrer' : undefined}
+							>
+								{item.fix.label}
+							</Button>
+						{/snippet}
+					</InlineNotice>
+				{/each}{#key step.id}
+					{#if canSwitchSave(doc.definition.steps, step)}
+						<SaveTarget {step} onchange={editStep} />
+					{/if}
+					{#if step.kind === 'repeat'}
+						<RepeatFields
 							{step}
 							{references}
 							stepName={nodeName}
 							onchange={editStep}
 							check={stepInputs}
-						/>{:else}{@render stepInputs()}{/if}
-					{#if repeat && canKeepResult(repeat, step)}<RedoFields
+						/>
+					{:else}
+						{@render stepInputs()}
+					{/if}
+					{#if repeat && canKeepResult(repeat, step)}
+						<RedoFields
 							{step}
 							references={redoReferences(repeat, references)}
 							data={inputData}
 							readonly={!canAdmin}
 							onchange={editStep}
-						/>{/if}
-					{#if step.kind === 'ai_router'}<RouterFields
+						/>
+					{/if}
+					{#if step.kind === 'ai_router'}
+						<RouterFields
 							{step}
 							comment={doc.definition.source.kind === 'comment_received'}
 							onchange={editStep}
-						/>{/if}
-				{/key}{/if}
-		</fieldset>{/if}
+						/>
+					{/if}
+				{/key}
+			{/if}
+		</fieldset>
+	{/if}
 {/snippet}
 
 {#snippet stepInputs()}
-	{#if step}<StepFields
+	{#if step}
+		<StepFields
 			workspaceID={initial.workspace_id}
 			{step}
 			{references}
@@ -1576,18 +1658,19 @@
 			oninputs={(inputs) => editStep((target) => (target.inputs = { ...target.inputs, ...inputs }))}
 			{accounts}
 			{connections}
-		/>{/if}
+		/>
+	{/if}
 {/snippet}
 
 {#snippet stepMenu()}
-	<DropdownMenu.Item onSelect={() => openPicker(selectedID, 'after')}
-		><ThemeIcon role="add" class="size-4" />{m.workflows_add_after()}</DropdownMenu.Item
-	>
-	<DropdownMenu.Item onSelect={() => duplicate(selectedID)}
-		><ThemeIcon role="copy" class="size-4" />{m.common_duplicate()}</DropdownMenu.Item
-	>
+	<DropdownMenu.Item onSelect={() => openPicker(selectedID, 'after')}>
+		<ThemeIcon role="add" class="size-4" />{m.workflows_add_after()}
+	</DropdownMenu.Item>
+	<DropdownMenu.Item onSelect={() => duplicate(selectedID)}>
+		<ThemeIcon role="copy" class="size-4" />{m.common_duplicate()}
+	</DropdownMenu.Item>
 	<DropdownMenu.Separator />
-	<DropdownMenu.Item variant="destructive" onSelect={() => remove(selectedID)}
-		><ThemeIcon role="delete" class="size-4" />{m.workflows_remove_step()}</DropdownMenu.Item
-	>
+	<DropdownMenu.Item variant="destructive" onSelect={() => remove(selectedID)}>
+		<ThemeIcon role="delete" class="size-4" />{m.workflows_remove_step()}
+	</DropdownMenu.Item>
 {/snippet}

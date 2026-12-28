@@ -101,6 +101,8 @@ function stepClause(step: Step, accounts: NamedAccount[]): string {
 			const from = host(text.parse(inputs.url?.literal));
 			return from ? m.workflows_does_call({ site: from }) : m.workflows_does_call_api();
 		}
+		case 'python':
+			return m.workflows_does_python();
 		case 'metrics':
 			return m.workflows_does_metrics();
 		case 'link_report':

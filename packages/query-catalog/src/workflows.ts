@@ -23,6 +23,10 @@ export interface WorkflowAICostQueryAPI {
     signal: AbortSignal,
   ): Promise<WorkflowAICost>;
 }
+export type PythonStatus = components["schemas"]["PythonStatus"];
+export interface WorkflowPythonQueryAPI {
+  python(workspaceID: string, signal: AbortSignal): Promise<PythonStatus>;
+}
 export type WorkflowConnection = components["schemas"]["WorkflowConnection"];
 export interface WorkflowQueryAPI {
   list(workspaceID: string, signal: AbortSignal): Promise<Workflow[]>;
@@ -41,6 +45,7 @@ export const workflowQueryKeys = {
   monthAICost: (ws: string, id: string) =>
     openPostWorkspaceKey(ws, "workflows", "runs", id, "month-ai-cost"),
   run: (ws: string, id: string) => openPostWorkspaceKey(ws, "workflows", "run", id),
+  python: (ws: string) => openPostWorkspaceKey(ws, "workflow-python"),
   connections: (ws: string) => openPostWorkspaceKey(ws, "workflows", "connections"),
 };
 export function workflowsQueryOptions(api: WorkflowQueryAPI, ws: string) {
@@ -103,6 +108,15 @@ export function workflowMonthAICostQueryOptions(
     queryKey,
     enabled: Boolean(ws && id),
     queryFn: ({ signal }: QueryFunctionContext<typeof queryKey>) => api.monthAICost(ws, id, signal),
+  };
+}
+
+export function workflowPythonQueryOptions(api: WorkflowPythonQueryAPI, ws: string) {
+  return {
+    ...openPostQueryPolicy(queryStaleTime),
+    queryKey: workflowQueryKeys.python(ws),
+    enabled: Boolean(ws),
+    queryFn: ({ signal }: { signal: AbortSignal }) => api.python(ws, signal),
   };
 }
 

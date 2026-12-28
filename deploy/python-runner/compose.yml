@@ -1,0 +1,50 @@
+# Adds Python steps to a Docker Compose installation of OpenPost:
+#   docker compose -f docker-compose.yml -f compose.yml up -d
+# Without these containers, OpenPost hides the Python step.
+x-runner: &runner
+  image: ${OPENPOST_PYTHON_RUNNER_IMAGE:-ghcr.io/foxy17/openpost-python-runner:stable}
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    options: { max-size: 5m, max-file: "2" }
+
+services:
+  openpost:
+    volumes:
+      - openpost_python_socket:/run/openpost-python
+
+  python-runner:
+    <<: *runner
+    command: [serve]
+    # Enough to start each script as its own user and to clean up after it.
+    cap_add: [CHOWN, KILL, SETGID, SETUID]
+    networks: [python_internal]
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 256
+    tmpfs:
+      - /work:size=256m,mode=0711
+    volumes:
+      - openpost_python_packages:/packages
+      - openpost_python_socket:/run/openpost-python
+
+  # The scripts' only way out. It refuses private and local addresses.
+  python-proxy:
+    <<: *runner
+    command: [proxy]
+    user: "65534:65534"
+    networks: [python_internal, python_outbound]
+    mem_limit: 256m
+    pids_limit: 64
+
+networks:
+  python_internal:
+    internal: true
+  python_outbound:
+
+volumes:
+  openpost_python_packages:
+  openpost_python_socket:

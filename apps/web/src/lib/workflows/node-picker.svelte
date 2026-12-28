@@ -13,6 +13,7 @@
 	let {
 		sourceKind,
 		repeated = false,
+		python = false,
 		onrecipe,
 		onadd,
 		onsource,
@@ -21,6 +22,8 @@
 		sourceKind: Source['kind'];
 		/** The step goes inside a Repeat block, which takes fewer kinds. */
 		repeated?: boolean;
+		/** This server can run Python. */
+		python?: boolean;
 		onrecipe: (id: string) => void;
 		onadd: (kind: Step['kind']) => void;
 		onsource: (kind: Source['kind']) => void;
@@ -73,6 +76,7 @@
 				(item) =>
 					(sourceKind === 'comment_received' || !commentKinds.has(item.kind)) &&
 					(!repeated || canRepeatKind(item.kind)) &&
+					(python || item.kind !== 'python') &&
 					(group === 'all' || item.category === group) &&
 					`${item.label} ${item.description}`.toLowerCase().includes(search.toLowerCase())
 			)
@@ -112,9 +116,9 @@
 		<aside class="flex h-full min-h-0 flex-col" aria-label={m.workflows_choose_next()}>
 			<div class="flex items-center justify-between px-4 py-3">
 				<Sheet.Title class="text-sm font-semibold">{m.workflows_choose_next()}</Sheet.Title>
-				<Button variant="ghost" size="icon-sm" aria-label={m.common_close()} onclick={onclose}
-					><ThemeIcon role="close" class="size-4" /></Button
-				>
+				<Button variant="ghost" size="icon-sm" aria-label={m.common_close()} onclick={onclose}>
+					<ThemeIcon role="close" class="size-4" />
+				</Button>
 			</div>
 			<div class="flex gap-2 border-b px-4 pb-3">
 				<Input
@@ -141,34 +145,47 @@
 							class="flex w-full items-start gap-3 rounded-lg px-3 py-3 text-start hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
 							onclick={() => onrecipe(entry.id)}
 						>
-							<ThemeIcon role="repeat" class="mt-1 size-5 shrink-0" /><span
-								><span class="block text-sm font-medium">{entry.label}</span><span
+							<ThemeIcon role="repeat" class="mt-1 size-5 shrink-0" /><span>
+								<span class="block text-sm font-medium">{entry.label}</span><span
 									class="mt-1 block text-xs leading-5 text-muted-foreground"
-									>{entry.description}</span
-								></span
-							>
+								>
+									{entry.description}
+								</span>
+							</span>
 						</button>
 					{/each}
-				{:else if group === 'triggers'}{#each triggers as kind}<button
+				{:else if group === 'triggers'}
+					{#each triggers as kind}
+						<button
 							type="button"
 							class="flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-3 text-start text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
 							onclick={() => onsource(kind)}
-							><NodeIcon icon={sources[kind].icon} category="triggers" size="sm" />{sourceLabel(
+						>
+							<NodeIcon icon={sources[kind].icon} category="triggers" size="sm" />{sourceLabel(
 								kind
-							)}</button
-						>{/each}
-				{:else}{#each entries as entry}<button
+							)}
+						</button>
+					{/each}
+				{:else}
+					{#each entries as entry}
+						<button
 							type="button"
 							class="flex w-full items-start gap-3 rounded-lg px-3 py-3 text-start hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
 							onclick={() => onadd(entry.kind)}
-							><NodeIcon icon={entry.icon} category={entry.category} size="sm" /><span
-								><span class="block text-sm font-medium">{entry.label}</span><span
+						>
+							<NodeIcon icon={entry.icon} category={entry.category} size="sm" /><span>
+								<span class="block text-sm font-medium">{entry.label}</span><span
 									class="mt-1 block text-xs leading-5 text-muted-foreground"
-									>{entry.description}</span
-								></span
-							></button
-						>{/each}{/if}
-				{#if !(group === 'recipes' ? recipeEntries : group === 'triggers' ? triggers : entries).length}
+								>
+									{entry.description}
+								</span>
+							</span>
+						</button>
+					{/each}
+				{/if}
+				{#if
+					!(group === 'recipes' ? recipeEntries : group === 'triggers' ? triggers : entries).length
+				}
 					<p class="p-4 text-sm text-muted-foreground">{m.workflows_no_match()}</p>
 				{/if}
 			</div>

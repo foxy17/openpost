@@ -32,7 +32,7 @@ func (s *Service) TestNode(ctx context.Context, actor workspaceaccess.ActorFacts
 		return Run{}, ErrNotFound
 	}
 	// Build draft tests generate the posts but never commit them to a draft.
-	if !isTransform(step.Kind) && !slices.Contains([]string{KindHTTP, KindFeed, KindAIText, KindAIDecision, KindAIRouter, KindCondition, KindBuild}, step.Kind) {
+	if !isTransform(step.Kind) && !slices.Contains([]string{KindHTTP, KindFeed, KindAIText, KindAIDecision, KindAIRouter, KindCondition, KindBuild, KindPython}, step.Kind) {
 		return Run{}, invalid("use a workflow run to test publication actions")
 	}
 	encoded, err := json.Marshal(request.Data)

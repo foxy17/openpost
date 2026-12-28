@@ -93,6 +93,8 @@ func (s *Service) externalEffect(ctx context.Context, record runRecord, step Ste
 	switch step.Kind {
 	case KindHTTP:
 		output, err = s.request(ctx, record.WorkspaceID, record.ID+":"+step.ID, inputs)
+	case KindPython:
+		output, err = s.runPython(ctx, inputs)
 	case KindAIText, KindAIDecision, KindAIRouter:
 		output, err = s.generate(ctx, record, step, inputs)
 	default:

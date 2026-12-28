@@ -1,0 +1,65 @@
+# Fork only: build the container that runs workflow Python steps, test it from
+# the inside, then publish it for the ARM server.
+name: Fork Python runner
+
+on:
+  push:
+    branches: [custom]
+    paths: &paths
+      - .github/workflows/fork-python-runner.yml
+      - apps/server/cmd/openpost-python-runner/**
+      - apps/server/internal/netguard/**
+      - apps/server/internal/pythonrunner/**
+      - deploy/python-runner/**
+      - scripts/smoke-python-runner.sh
+  pull_request:
+    branches: [custom]
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: fork-python-runner-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/foxy17/openpost-python-runner
+
+jobs:
+  image:
+    name: Build, test and publish
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          bun: "false"
+          install: "false"
+          build-ui: "false"
+          go: "true"
+          go-cache-scope: linux-arm64
+      - run: docker build --file deploy/python-runner/Dockerfile --tag "$IMAGE:sha-$GITHUB_SHA" .
+      - run: go test -c -o "$RUNNER_TEMP/runner.test" ./cmd/openpost-python-runner
+        working-directory: apps/server
+        env:
+          CGO_ENABLED: "0"
+      - run: scripts/smoke-python-runner.sh "$IMAGE:sha-$GITHUB_SHA" "$RUNNER_TEMP/runner.test"
+      - if: github.ref == 'refs/heads/custom'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - if: github.ref == 'refs/heads/custom'
+        run: |
+          docker tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:stable"
+          docker push "$IMAGE:sha-$GITHUB_SHA"
+          docker push "$IMAGE:stable"

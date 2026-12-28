@@ -112,6 +112,16 @@ Migration 175 adds reply receipts, private-recipient uniqueness, opt-outs and ta
 
 `save_idea` keeps text on the Ideas page as a video or a note and never creates a post. The title becomes the first line. The text stays out of `draft_text`, the only field that becomes post content. `workflow_ideas.go` writes the item and its receipt in one transaction, so a replay returns the same idea. Previews write nothing. In the editor, Save to moves a step between Create draft and Save idea until a later step uses the post.
 
+## Python
+
+A `python` step sends its script to a separate container over a unix socket. `pythonrunner/` holds the protocol and client, `pythonrunner/sandbox/` the container's side, and `pythonpackages/` the installed versions. The code, packages and timeout must be authored; run data only arrives as `input`.
+
+The runner starts each script as an unprivileged user with no environment, its own work folder and resource limits, then kills that user's processes and deletes the folder. The runner has no route out. Scripts reach the internet through `python-proxy`, which tunnels to port 443 and refuses private addresses with `netguard`. `cmd/openpost-python-runner/runner_linux_test.go` tries to get past each of these from inside the real container; run it with `scripts/smoke-python-runner.sh`.
+
+An administrator checks a package first and installs exactly the checked files: wheels only, pinned by hash in `python_packages`. Runs carry those pins, so a lost package volume refills itself. Each package has its own folder. A step that combines packages needing different versions of the same dependency stops with an explanation.
+
+A script may have effects elsewhere, so an interrupted step is never repeated automatically. Python steps cannot run inside Repeat. Saving a workflow with one needs workspace administration.
+
 ## Repeat
 
 A `repeat` step runs its `then` list again until its check passes, up to `max_rounds` (1 to 5). The check is a comparison or an AI decision and runs after the last step of each round. When rounds run out, the run continues with `passed` set to false, stops, or runs the `else` list first. `repeat.go` owns the settings and scope rules, `repeat_run.go` owns execution, and `repeat.ts` mirrors the scope in the editor.

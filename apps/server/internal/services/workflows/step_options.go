@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/openpost/backend/internal/ai"
+	"github.com/openpost/backend/internal/pythonrunner"
 )
 
 const (
@@ -131,9 +132,14 @@ func validateAIStepOptions(step Step) error {
 func (s *Service) extendStepLease(ctx context.Context, record runRecord, step Step, inputs map[string]any) error {
 	var timeout time.Duration
 	var err error
-	if step.Kind == KindHTTP {
+	switch step.Kind {
+	case KindHTTP:
 		timeout, err = requestTimeout(inputs)
-	} else {
+	case KindPython:
+		var options pythonOptions
+		options, err = parsePythonOptions(inputs)
+		timeout = options.Timeout + pythonrunner.StartAllowance
+	default:
 		var options aiStepOptions
 		options, err = parseAIStepOptions(step.Kind, inputs)
 		timeout = options.Timeout

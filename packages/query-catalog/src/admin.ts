@@ -28,6 +28,7 @@ export interface AdminQueryAPI {
     signal: AbortSignal,
   ): Promise<components["schemas"]["SpendReport"]>;
   getAIPrices(signal: AbortSignal): Promise<AIPriceStatus>;
+  getPythonPackages(signal: AbortSignal): Promise<components["schemas"]["PythonStatus"]>;
   getProviderHealth(
     hours: HealthWindow,
     signal: AbortSignal,
@@ -51,6 +52,7 @@ export const adminQueryKeys = {
     [...adminQueryKeys.aiSpendRoot(userID), query] as const,
   aiSpendRoot: (userID: string) => [...adminRoot, "ai-spend", userID] as const,
   aiPrices: (userID: string) => [...adminRoot, "ai-prices", userID] as const,
+  pythonPackages: (userID: string) => [...adminRoot, "python-packages", userID] as const,
   providerHealth: (userID: string, hours: HealthWindow) =>
     [...adminRoot, "provider-health", userID, hours] as const,
   overview: () => [...adminRoot, "overview"] as const,
@@ -83,6 +85,18 @@ export function aiPricesQueryOptions(api: Pick<AdminQueryAPI, "getAIPrices">, us
     ...openPostQueryPolicy(queryStaleTime),
     queryKey,
     queryFn: ({ signal }: QueryFunctionContext<typeof queryKey>) => api.getAIPrices(signal),
+  };
+}
+
+export function pythonPackagesQueryOptions(
+  api: Pick<AdminQueryAPI, "getPythonPackages">,
+  userID: string,
+) {
+  const queryKey = adminQueryKeys.pythonPackages(userID);
+  return {
+    ...openPostQueryPolicy(queryStaleTime),
+    queryKey,
+    queryFn: ({ signal }: QueryFunctionContext<typeof queryKey>) => api.getPythonPackages(signal),
   };
 }
 

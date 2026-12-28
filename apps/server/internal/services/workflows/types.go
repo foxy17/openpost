@@ -59,6 +59,7 @@ const (
 	KindLinkReport     = "link_report"
 	KindFeed           = "read_feed"
 	KindSaveIdea       = "save_idea"
+	KindPython         = "python"
 )
 
 // ReminderLead is the time before expiry when approval reminders begin.
@@ -121,7 +122,7 @@ type WorkflowStep struct {
 	Fallback           string           `json:"fallback,omitempty" enum:"skip,review,fallback_branch"`
 	FallbackSteps      []Step           `json:"fallback_steps,omitempty" maxItems:"40"`
 	ID                 string           `json:"id" maxLength:"64"`
-	Kind               string           `json:"kind" enum:"create_draft,build_draft,approval,schedule,reply,comment_reply,private_comment_reply,comment_handoff,wait,condition,repeat,metrics,http_request,code,ai_text,ai_decision,ai_router,set_fields,text,parse_json,list_filter,list_sort,list_limit,merge,date,tracking_link,create_tracked_link,link_report,read_feed,save_idea"`
+	Kind               string           `json:"kind" enum:"create_draft,build_draft,approval,schedule,reply,comment_reply,private_comment_reply,comment_handoff,wait,condition,repeat,metrics,http_request,code,ai_text,ai_decision,ai_router,set_fields,text,parse_json,list_filter,list_sort,list_limit,merge,date,tracking_link,create_tracked_link,link_report,read_feed,save_idea,python"`
 	Name               string           `json:"name" maxLength:"100"`
 	Inputs             map[string]Value `json:"inputs"`
 	Then               []Step           `json:"then,omitempty" maxItems:"40"`

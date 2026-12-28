@@ -1,7 +1,9 @@
 import { stepLocations } from './operations';
 import { z } from 'zod';
 import type { SocialAccount } from '#lib/api/client.ts';
+import type { PythonStatus } from '@openpost/query-catalog';
 import type { Definition, Step } from './api';
+import { pythonPackages } from './python';
 import { m } from '#lib/paraglide/messages.js';
 
 export const AI_SETUP_URL = 'https://openpo.st/docs/self-hosting/ai';
@@ -25,6 +27,14 @@ function accountsFix(): Fix {
 	return { label: m.workflows_fix_accounts(), href: '/accounts' };
 }
 
+function pythonIssue(step: Step, python: PythonStatus): string {
+	if (!python.available) return m.workflows_ready_python();
+	const missing = pythonPackages(step).find(
+		(name) => !python.packages?.some((item) => item.active && item.name === name)
+	);
+	return missing ? m.workflows_ready_python_package({ name: missing }) : '';
+}
+
 const accountIDs = z.array(z.string()).catch([]);
 function literalAccounts(step: Step): string[] {
 	const value = step.inputs?.account_ids;
@@ -38,7 +48,11 @@ function literalAccounts(step: Step): string[] {
  */
 export function workflowReadiness(
 	definition: Definition,
-	{ aiAvailable, accounts }: { aiAvailable?: boolean; accounts?: SocialAccount[] }
+	{
+		aiAvailable,
+		accounts,
+		python
+	}: { aiAvailable?: boolean; accounts?: SocialAccount[]; python?: PythonStatus }
 ): Readiness[] {
 	const items: Readiness[] = [];
 	const byID = new Map((accounts ?? []).map((account) => [account.id, account]));
@@ -48,6 +62,13 @@ export function workflowReadiness(
 				node: step.id,
 				message: m.workflows_ready_ai(),
 				fix: aiFix()
+			});
+		const problem = python && step.kind === 'python' ? pythonIssue(step, python) : '';
+		if (problem)
+			items.push({
+				node: step.id,
+				message: problem,
+				fix: { label: m.workflows_fix_python(), href: '/settings?tab=instance' }
 			});
 		if (accounts && destinationKinds.has(step.kind)) {
 			const unavailable = literalAccounts(step).filter((id) => byID.get(id)?.is_active !== true);

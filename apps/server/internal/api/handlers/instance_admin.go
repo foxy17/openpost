@@ -17,9 +17,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/openpost/backend/internal/api/middleware"
 	"github.com/openpost/backend/internal/models"
+	"github.com/openpost/backend/internal/pythonrunner"
 	"github.com/openpost/backend/internal/services/accountprovisioning"
 	"github.com/openpost/backend/internal/services/auth"
 	"github.com/openpost/backend/internal/services/billing"
+	"github.com/openpost/backend/internal/services/pythonpackages"
 	"github.com/openpost/backend/internal/services/sessions"
 	"github.com/openpost/backend/internal/textsearch"
 	"github.com/uptrace/bun"
@@ -39,6 +41,7 @@ type InstanceAdminHandler struct {
 	sessions      *sessions.Service
 	frontendURL   string
 	now           func() time.Time
+	python        *pythonpackages.Service
 }
 
 type InstanceOverviewResponse struct {
@@ -181,6 +184,7 @@ func NewInstanceAdminHandler(
 		sessions:      sessionService,
 		frontendURL:   strings.TrimRight(strings.TrimSpace(frontendURL), "/"),
 		now:           func() time.Time { return time.Now().UTC() },
+		python:        pythonpackages.New(db, pythonrunner.NewClient(pythonrunner.SocketPath)),
 	}
 }
 
@@ -208,6 +212,7 @@ func (h *InstanceAdminHandler) RegisterRoutes(api huma.API) {
 		Errors:      []int{401, 403},
 	}, h.getAISpend)
 	h.registerAIPrices(api, huma.Middlewares{authMiddleware})
+	h.registerPythonPackages(api, huma.Middlewares{authMiddleware})
 
 	huma.Register(api, huma.Operation{
 		OperationID: "list-instance-users",

@@ -38,6 +38,8 @@ fi
 # These tests protect what the fork adds.
 for path in \
   apps/server/internal/services/workflows/step_options_test.go \
+  apps/server/internal/services/workflows/python_test.go \
+  apps/server/cmd/openpost-python-runner/runner_linux_test.go \
   apps/server/internal/platform/instagram_poll_test.go \
   apps/server/internal/services/publisher/caption_poll_test.go \
   apps/web/src/lib/components/compose/polls.test.ts; do

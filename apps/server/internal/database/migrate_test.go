@@ -30,8 +30,9 @@ import (
 // analytics tables (0124) and Telegram reaction totals (0125).
 const v8Tables = 266
 
-// forkTables counts what this fork adds: ai_prices and ai_price_sync (9002).
-const forkTables = 2
+// forkTables counts what this fork adds: ai_prices and ai_price_sync (9002),
+// and python_packages (9003).
+const forkTables = 3
 
 func appliedSchemaVersions(t *testing.T, db *bun.DB) []int64 {
 	t.Helper()

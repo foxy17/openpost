@@ -4,6 +4,7 @@
 	import Field from './field.svelte';
 	import Choice from './choice.svelte';
 	import CurlImport from './curl-import.svelte';
+	import PythonPackages from './python-packages.svelte';
 	import { resolveAppPath } from '#lib/app-path.ts';
 	import { Label } from '@openpost/ui/components/label';
 	import Destinations from './destinations.svelte';
@@ -31,10 +32,13 @@
 </script>
 
 <div class="space-y-5">
-	{#if step.kind === 'merge'}<p class="text-xs leading-5 text-muted-foreground">
+	{#if step.kind === 'merge'}
+		<p class="text-xs leading-5 text-muted-foreground">
 			{m.workflows_merge_help()}
-		</p>{/if}
-	{#if step.kind === 'http_request'}<CurlImport onimport={oninputs} />
+		</p>
+	{/if}
+	{#if step.kind === 'http_request'}
+		<CurlImport onimport={oninputs} />
 		<div class="space-y-2">
 			<Label for="request-connection">{m.workflows_connection()}</Label><Choice
 				id="request-connection"
@@ -47,15 +51,15 @@
 						.map((connection) => ({ value: connection.id, label: connection.name }))
 				]}
 				onchange={(id) => oninputs({ connection_id: { literal: id === 'none' ? '' : id } })}
-			/><a href="/workflows/connections" class="text-xs underline underline-offset-4"
-				>{m.workflows_manage_connections()}</a
-			>
+			/><a href="/workflows/connections" class="text-xs underline underline-offset-4">
+				{m.workflows_manage_connections()}
+			</a>
 		</div>
-		<p class="text-xs leading-5 text-muted-foreground">{m.workflows_safe_request()}</p>{/if}
+		<p class="text-xs leading-5 text-muted-foreground">{m.workflows_safe_request()}</p>
+	{/if}
 	<div class="grid grid-cols-2 items-start gap-x-3 gap-y-5">
-		{#each stepFields(step.kind, step.inputs, step.repeat) as field (field.key)}<div
-				class={['min-w-0', !field.half && 'col-span-full']}
-			>
+		{#each stepFields(step.kind, step.inputs, step.repeat) as field (field.key)}
+			<div class={['min-w-0', !field.half && 'col-span-full']}>
 				<Field
 					{readonly}
 					{data}
@@ -65,11 +69,20 @@
 					references={field.code || field.authored ? [] : references}
 					onchange={(value) => oninputs({ [field.key]: value })}
 				/>
-			</div>{/each}
+			</div>
+		{/each}
 	</div>
-	{#if step.kind === 'code'}<p class="text-xs leading-5 text-muted-foreground">
+	{#if step.kind === 'code'}
+		<p class="text-xs leading-5 text-muted-foreground">
 			{m.workflows_code_hint()}
-		</p>{/if}
+		</p>
+	{/if}
+	{#if step.kind === 'python'}
+		<p class="text-xs leading-5 text-muted-foreground">
+			{m.workflows_python_hint()}
+		</p>
+		<PythonPackages {workspaceID} {step} {readonly} onchange={oninputs} />
+	{/if}
 	{#if step.kind === 'create_draft' && step.inputs?.source_publication_id}
 		<div class="space-y-2 text-sm">
 			<a
@@ -87,11 +100,13 @@
 			</p>
 			<p class="text-muted-foreground">{m.repeat_post_source()}</p>
 		</div>
-	{:else if step.kind === 'create_draft' || step.kind === 'build_draft'}<Destinations
+	{:else if step.kind === 'create_draft' || step.kind === 'build_draft'}
+		<Destinations
 			{workspaceID}
 			{accounts}
 			inputs={step.inputs ?? {}}
 			{readonly}
 			onchange={oninputs}
-		/>{/if}
+		/>
+	{/if}
 </div>

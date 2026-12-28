@@ -40,6 +40,7 @@ type Service struct {
 	client         *http.Client
 	notifications  *notifications.Service
 	prices         *aiprices.Service
+	python         PythonRunner
 }
 
 func NewService(db *bun.DB, actions Actions, encryptor *servicecrypto.TokenEncryptor) *Service {
@@ -122,7 +123,11 @@ func (s *Service) Get(ctx context.Context, actor workspaceaccess.ActorFacts, wor
 }
 
 func (s *Service) Save(ctx context.Context, actor workspaceaccess.ActorFacts, workspaceID, id string, input SaveRequest) (Workflow, error) {
-	if _, err := s.authorize(ctx, actor, workspaceID, workspaceaccess.LevelEdit); err != nil {
+	level := workspaceaccess.LevelEdit
+	if findStep(input.Definition.Steps, isPython) != nil {
+		level = workspaceaccess.LevelAdminister
+	}
+	if _, err := s.authorize(ctx, actor, workspaceID, level); err != nil {
 		return Workflow{}, err
 	}
 	name, err := validateSaveRequest(input)

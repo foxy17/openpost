@@ -16,6 +16,11 @@ export function createAdminQueryAPI(transport: QueryTransport): AdminQueryAPI {
 				transport.GET('/admin/ai-prices', { signal: requestSignal })
 			);
 		},
+		async getPythonPackages(signal) {
+			return queryData(signal, 'Unable to load Python packages', (requestSignal) =>
+				transport.GET('/admin/python-packages', { signal: requestSignal })
+			);
+		},
 		async getProviderHealth(hours, signal) {
 			return queryData(signal, 'Unable to load publishing health', (requestSignal) =>
 				transport.GET('/admin/provider-health', {

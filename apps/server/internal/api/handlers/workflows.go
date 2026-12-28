@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/openpost/backend/internal/api/middleware"
 	"github.com/openpost/backend/internal/idempotency"
+	"github.com/openpost/backend/internal/services/pythonpackages"
 	"github.com/openpost/backend/internal/services/workflows"
 )
 
@@ -90,6 +91,7 @@ type WorkflowRunSummariesOutput struct {
 	Body []workflows.WorkflowRunSummary
 }
 type WorkflowAICostOutput struct{ Body workflows.WorkflowAICost }
+type WorkflowPythonOutput struct{ Body pythonpackages.PythonStatus }
 type WorkflowSampleOutput struct{ Body []workflows.SourceItem }
 type WorkflowConnectionsOutput struct{ Body []workflows.Connection }
 type WorkflowConnectionOutput struct{ Body workflows.Connection }
@@ -186,6 +188,10 @@ func (h *WorkflowHandler) RegisterRoutes(api huma.API) {
 	huma.Register(api, operation("sample-workflow-source", http.MethodPost, "/workflow-sources/sample", "Read source examples without advancing a production cursor"), func(ctx context.Context, in *WorkflowSampleInput) (*WorkflowSampleOutput, error) {
 		items, err := h.service.Sample(ctx, workspaceActor(ctx, middleware.GetUserID(ctx)), in.WorkspaceID, in.Body)
 		return &WorkflowSampleOutput{Body: items}, workflowHTTPError(err)
+	})
+	huma.Register(api, operation("get-workflow-python", http.MethodGet, "/workflow-python", "List the Python packages workflow steps can import"), func(ctx context.Context, in *WorkflowListInput) (*WorkflowPythonOutput, error) {
+		status, err := h.service.Python(ctx, workspaceActor(ctx, middleware.GetUserID(ctx)), in.WorkspaceID)
+		return &WorkflowPythonOutput{Body: status}, workflowHTTPError(err)
 	})
 	huma.Register(api, operation("list-workflow-connections", http.MethodGet, "/workflow-connections", "List workflow connections without secrets"), func(ctx context.Context, in *WorkflowListInput) (*WorkflowConnectionsOutput, error) {
 		items, err := h.service.Connections(ctx, workspaceActor(ctx, middleware.GetUserID(ctx)), in.WorkspaceID)

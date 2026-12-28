@@ -1,5 +1,6 @@
 import type {
 	WorkflowAICostQueryAPI,
+	WorkflowPythonQueryAPI,
 	WorkflowQueryAPI,
 	WorkflowRunSummaryQueryAPI
 } from '@openpost/query-catalog';
@@ -14,7 +15,8 @@ export function runsWaitingForApproval(runs: { state: string }[] | undefined): n
 
 export const workflowQueryAPI: WorkflowQueryAPI &
 	WorkflowRunSummaryQueryAPI &
-	WorkflowAICostQueryAPI = {
+	WorkflowAICostQueryAPI &
+	WorkflowPythonQueryAPI = {
 	async list(ws, signal) {
 		const { data } = await queryGET({
 			signal,
@@ -69,6 +71,15 @@ export const workflowQueryAPI: WorkflowQueryAPI &
 					params: { query: { workspace_id: ws }, path: { id } },
 					signal
 				})
+		});
+		return data;
+	},
+	async python(ws, signal) {
+		const { data } = await queryGET({
+			signal,
+			fallback: m.workflows_load_failed(),
+			request: (signal) =>
+				client.GET('/workflow-python', { params: { query: { workspace_id: ws } }, signal })
 		});
 		return data;
 	},

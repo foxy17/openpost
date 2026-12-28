@@ -159,6 +159,11 @@ export function stepFields(
 				code: true
 			})
 		],
+		python: () => [
+			field('data', m.workflows_data(), { json: true }),
+			field('code', m.workflows_python(), { ...required, multiline: true, code: true }),
+			field('timeout', m.workflows_timeout(), { authored: true, numeric: true, min: 1, max: 300 })
+		],
 		ai_text: () => [
 			...aiTextOptions(),
 			field('instructions', m.workflows_system_message(), { multiline: true }),
@@ -298,6 +303,7 @@ const outputs = {
 	ai_text: ['text', 'usage'],
 	http_request: ['status', 'body', 'headers'],
 	code: ['data'],
+	python: ['data', 'logs'],
 	parse_json: ['data'],
 	merge: ['data'],
 	list_filter: ['items', 'count'],

@@ -43,6 +43,7 @@ export const actions = {
 	),
 	http_request: action('tools', 'link', m.workflows_http, m.workflows_http_help),
 	code: action('tools', 'code', m.workflows_code, m.workflows_code_help),
+	python: action('tools', 'code', m.workflows_python, m.workflows_python_help),
 	ai_text: action('ai', 'sparkles', m.workflows_ai_text, m.workflows_ai_text_help),
 	ai_router: action('ai', 'share', m.workflows_router, m.workflows_router_help),
 	ai_decision: action('ai', 'assistant', m.workflows_ai_decision, m.workflows_ai_decision_help),
@@ -160,6 +161,12 @@ const defaults = {
 	code: () => ({
 		data: reference('source.body'),
 		code: literal('return { text: String(input) };')
+	}),
+	python: () => ({
+		data: reference('source.body'),
+		code: literal('def run(input):\n    return {"text": str(input)}'),
+		packages: literal([]),
+		timeout: literal(60)
 	}),
 	ai_text: aiInputs,
 	ai_decision: aiInputs,
