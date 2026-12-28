@@ -3,6 +3,7 @@ package analytics
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/openpost/backend/internal/models"
@@ -24,6 +25,8 @@ type PostGrowth struct {
 	Platform    string        `json:"platform"`
 	PublishedAt time.Time     `json:"published_at"`
 	Points      []GrowthPoint `json:"points" nullable:"false"`
+	// Metadata says how to read each metric: its unit, and whether it adds up.
+	Metadata map[string]platform.AnalyticsMetricMetadata `json:"metric_metadata"`
 }
 
 type GrowthPoint struct {
@@ -59,7 +62,7 @@ func (s *Service) PostGrowth(ctx context.Context, workspaceID, publicationID str
 	growth := []PostGrowth{}
 	var snapshots []models.AnalyticsRenditionSnapshot
 	if err := s.db.NewSelect().Model(&snapshots).
-		Column("rendition_id", "social_account_id", "platform", "metrics_json", "captured_at").
+		Column("rendition_id", "social_account_id", "platform", "metrics_json", "metric_metadata_json", "captured_at").
 		Where("workspace_id = ?", workspaceID).
 		Where("publication_id = ?", publicationID).
 		Where("platform = 'instagram'").
@@ -77,10 +80,13 @@ func (s *Service) PostGrowth(ctx context.Context, workspaceID, publicationID str
 	for _, snapshot := range snapshots {
 		if last := len(growth) - 1; last < 0 || growth[last].RenditionID != snapshot.RenditionID {
 			growth = append(growth, PostGrowth{RenditionID: snapshot.RenditionID, AccountID: snapshot.SocialAccountID,
-				Platform: snapshot.Platform, PublishedAt: publishedAt, Points: []GrowthPoint{}})
+				Platform: snapshot.Platform, PublishedAt: publishedAt, Points: []GrowthPoint{},
+				Metadata: map[string]platform.AnalyticsMetricMetadata{}})
 		}
 		current := &growth[len(growth)-1]
-		current.Points = append(current.Points, GrowthPoint{CapturedAt: snapshot.CapturedAt, Metrics: decodeAnalyticsValues(snapshot.MetricsJSON)})
+		values, metadata := decodeAnalyticsMetrics(snapshot.MetricsJSON, snapshot.MetricMetadataJSON, platform.AnalyticsMetricSubjectContent, snapshot.Platform)
+		current.Points = append(current.Points, GrowthPoint{CapturedAt: snapshot.CapturedAt, Metrics: values})
+		maps.Copy(current.Metadata, metadata)
 	}
 	return growth, nil
 }

@@ -17108,6 +17108,9 @@ export interface components {
         };
         PostGrowth: {
             account_id: string;
+            metric_metadata: {
+                [key: string]: components["schemas"]["AnalyticsMetricMetadata"];
+            };
             platform: string;
             points: components["schemas"]["GrowthPoint"][];
             /** Format: date-time */

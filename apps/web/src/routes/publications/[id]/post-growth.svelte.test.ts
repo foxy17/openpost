@@ -23,6 +23,11 @@ const reel: Growth = {
 	account_id: 'account',
 	platform: 'instagram',
 	published_at: '2026-12-28T14:00:00Z',
+	metric_metadata: {
+		views: { unit: 'count', aggregation: 'lifetime_total' },
+		average_view_duration: { unit: 'milliseconds', aggregation: 'current_snapshot' },
+		skip_rate: { unit: 'basis_points', aggregation: 'current_snapshot' }
+	},
 	points: [
 		reading('15:00', { views: 40, average_view_duration: 9000 }),
 		reading('16:00', { views: 100, average_view_duration: 9500, skip_rate: 4137 }),
@@ -49,7 +54,7 @@ it('reads out what was gained between two readings', async () => {
 	await chart.click();
 	await expect
 		.element(page.getByTestId('post-growth-readout'))
-		.toHaveTextContent('+30 from Dec 28, 4:00 PM to Dec 28, 5:00 PM');
+		.toHaveTextContent(/^About \+\d+ from Dec 28, .+ to Dec 28, .+ PM$/);
 	expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
 });
 

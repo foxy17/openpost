@@ -14,12 +14,10 @@
 	import {
 		accumulates,
 		growthMetrics,
-		growthUnit,
 		hourlySteps,
 		readingsOf,
 		stepHours,
-		totalSteps,
-		type GrowthStep
+		totalSteps
 	} from '#lib/post-growth.ts';
 	import { postGrowthAPI } from '#lib/query/post-growth.ts';
 	import { formatDateTime } from '#lib/relative-time.ts';
@@ -52,7 +50,7 @@
 	const palette = [1, 2, 3, 4, 5].map((index) => `var(--chart-${index})`);
 	const cards = $derived(
 		growth
-			? growthMetrics(growth.points).map((key, index) => ({
+			? growthMetrics(growth).map((key, index) => ({
 					key,
 					label: analyticsMetricLabel(key),
 					color: palette[index % palette.length]!,
@@ -61,21 +59,19 @@
 			: []
 	);
 	const active = $derived(cards.find(({ key }) => key === metric) ?? cards[0]);
-	const hourly = $derived(view === 'hourly' && Boolean(active && accumulates(active.key)));
-	const steps = $derived.by(() => {
-		if (!active || !width) return [];
-		const hours = stepHours(active.readings, Math.max(12, Math.floor((width - 60) / 6)));
-		return hourly ? hourlySteps(active.readings, hours) : totalSteps(active.readings, hours);
-	});
+	const adds = $derived(Boolean(growth && active && accumulates(growth, active.key)));
+	const hourly = $derived(view === 'hourly' && adds);
+	const hours = $derived(
+		stepHours(active?.readings ?? [], Math.max(12, Math.floor((width - 60) / 6)))
+	);
+	const totals = $derived(active && width ? totalSteps(active.readings, hours) : []);
+	const gains = $derived(active && width ? hourlySteps(active.readings, hours) : []);
 	const checked = $derived(growth?.points.at(-1)?.captured_at);
 
-	function format(value: number, short = false) {
-		const unit = growthUnit(active?.key ?? '');
-		return formatAs(unit, value, short);
-	}
-	function formatAs(unit: ReturnType<typeof growthUnit>, value: number, short: boolean) {
-		if (unit === 'rate') return formatRatio(value / 10_000, { digits: 1 });
-		if (unit === 'duration') {
+	function format(value: number, short = false, metricKey = active?.key ?? '') {
+		const unit = growth?.metric_metadata[metricKey]?.unit;
+		if (unit === 'basis_points') return formatRatio(value / 10_000, { digits: 1 });
+		if (unit === 'milliseconds') {
 			const [size, name] =
 				Math.abs(value) < 60_000
 					? ([1000, 'second'] as const)
@@ -93,29 +89,29 @@
 		return short ? formatCompactCount(rounded) : formatCount(rounded);
 	}
 	const time = (at: number) => formatDateTime(at, timeZone);
-	/** The chart draws straight lines between readings. The words give only what was read. */
+	/** A total gives the nearest real reading. A bar's gain is an estimate between readings. */
 	const readout = $derived.by(() => {
-		const step = scrubbed === null ? undefined : steps[scrubbed];
-		if (!step) return '';
+		if (scrubbed === null) return '';
 		if (!hourly) {
-			const near = step.at - step.before.at < step.after.at - step.at ? step.before : step.after;
-			return `${format(near.value)} · ${time(near.at)}`;
+			const reading = totals[scrubbed]?.nearest;
+			return reading ? `${format(reading.value)} · ${time(reading.at)}` : '';
 		}
-		const gained = step.after.value - step.before.value;
-		return m.post_growth_gained({
-			value: `${gained > 0 ? '+' : ''}${format(gained)}`,
-			from: time(step.before.at),
-			to: time(step.after.at)
-		});
+		const bar = gains[scrubbed];
+		return bar
+			? m.post_growth_gained({
+					value: `${bar.gained >= 0 ? '+' : ''}${format(bar.gained)}`,
+					from: time(bar.at),
+					to: time(bar.end)
+				})
+			: '';
 	});
 	const chart = $derived({
-		data: steps,
-		x: (step: GrowthStep) => time(step.at),
+		x: (step: { at: number }) => time(step.at),
 		series: [
 			{
 				label: active?.label ?? '',
 				color: active?.color ?? palette[0]!,
-				value: (step: GrowthStep) => step.value
+				value: (step: { value: number }) => step.value
 			}
 		] as const,
 		height: width < 640 ? 200 : 240,
@@ -152,7 +148,7 @@
 						}}
 					/>
 				{/if}
-				{#if accumulates(active.key)}
+				{#if adds}
 					<SegmentedControl
 						label={m.post_growth_view()}
 						value={view}
@@ -172,7 +168,7 @@
 			{#each cards as card (card.key)}
 				<StatCard
 					label={card.label}
-					value={formatAs(growthUnit(card.key), card.readings.at(-1)?.value ?? 0, true)}
+					value={format(card.readings.at(-1)?.value ?? 0, true, card.key)}
 					trend={card.readings.map(({ value }) => value)}
 					color={card.color}
 					onclick={() => choose(card.key)}
@@ -199,11 +195,11 @@
 			>
 				{readout}
 			</p>
-			{#if steps.length > 1 || (hourly && steps.length)}
+			{#if gains.length}
 				{#if hourly}
-					<BarChart {...chart} />
+					<BarChart {...chart} data={gains} />
 				{:else}
-					<AreaChart {...chart} curve="linear" />
+					<AreaChart {...chart} data={totals} curve="linear" />
 				{/if}
 			{:else if width}
 				<p class="py-12 text-center text-sm text-muted-foreground">{m.post_growth_waiting()}</p>

@@ -19875,6 +19875,12 @@
 					"account_id": {
 						"type": "string"
 					},
+					"metric_metadata": {
+						"additionalProperties": {
+							"$ref": "#/components/schemas/AnalyticsMetricMetadata"
+						},
+						"type": "object"
+					},
 					"platform": {
 						"type": "string"
 					},
@@ -19892,7 +19898,14 @@
 						"type": "string"
 					}
 				},
-				"required": ["rendition_id", "account_id", "platform", "published_at", "points"],
+				"required": [
+					"rendition_id",
+					"account_id",
+					"platform",
+					"published_at",
+					"points",
+					"metric_metadata"
+				],
 				"type": "object"
 			},
 			"PostImportOverviewResponse": {

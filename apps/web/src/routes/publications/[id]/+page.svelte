@@ -531,14 +531,13 @@
 </script>
 
 <svelte:head>
-	<title>
-		{publication
+	<title
+		>{publication
 			? readOnlyPublication
 				? m.publication_detail_title()
 				: m.publication_edit_title()
-			: m.publication_edit_loading_title()}
-		- {m.common_openpost()}
-	</title>
+			: m.publication_edit_loading_title()} - {m.common_openpost()}</title
+	>
 </svelte:head>
 
 {#if !hasLoaded || (error && !publication) || (publication && readOnlyPublication)}
@@ -589,8 +588,7 @@
 						onclick={() =>
 							publicationId &&
 							publicationWorkspaceId &&
-							loadPublication(publicationId, publicationWorkspaceId)
-						}
+							loadPublication(publicationId, publicationWorkspaceId)}
 					>
 						{m.common_retry()}
 					</Button>
@@ -623,9 +621,8 @@
 									class="pointer-coarse:h-11"
 									href={newPostHref}
 									onclick={(event: MouseEvent) => followNewPostLink(event)}
+									>{m.common_new_post()}</Button
 								>
-									{m.common_new_post()}
-								</Button>
 							{/if}
 						{/snippet}
 					</DepartureView>
@@ -649,12 +646,14 @@
 							{/if}
 							{#if resultsAvailable}
 								{#key publication.id}
-									<PostGrowth
-										workspaceId={publication.workspace_id}
-										publicationId={publication.id}
-										{accountLabel}
-										{timeZone}
-									/>
+									{#if publication.renditions?.some(({ platform }) => platform === 'instagram')}
+										<PostGrowth
+											workspaceId={publication.workspace_id}
+											publicationId={publication.id}
+											{accountLabel}
+											{timeZone}
+										/>
+									{/if}
 									<PostComments
 										workspaceId={publication.workspace_id}
 										publicationId={publication.id}
@@ -677,16 +676,15 @@
 							<div class="post-shown space-y-4">
 								{#each postBlocks as block, index (block.id)}
 									<div class={['max-w-prose', index > 0 && 'border-t pt-4']}>
-										{#if block.title && block.title !== publication.title}
-											<h2 class="font-semibold">
+										{#if block.title && block.title !== publication.title}<h2 class="font-semibold">
 												{block.title}
-											</h2>
-										{/if}
-										{#if block.body}
-											<p class="leading-7 [overflow-wrap:anywhere] whitespace-pre-wrap" dir="auto">
+											</h2>{/if}
+										{#if block.body}<p
+												class="leading-7 [overflow-wrap:anywhere] whitespace-pre-wrap"
+												dir="auto"
+											>
 												{block.body}
-											</p>
-										{/if}
+											</p>{/if}
 									</div>
 								{/each}
 							</div>
@@ -749,9 +747,9 @@
 					workspaceId={publication.workspace_id}
 					headingLevel={3}
 					showHeading={false}
-					onManualResolution={
-						workspaceCtx.currentWorkspace?.can_edit ? reviewDestination : undefined
-					}
+					onManualResolution={workspaceCtx.currentWorkspace?.can_edit
+						? reviewDestination
+						: undefined}
 				/>
 			</div>
 		</Sheet.Content>
@@ -761,9 +759,9 @@
 <DestructiveConfirmDialog
 	bind:open={removeDialogOpen}
 	title={removalKind === 'delete' ? m.day_posts_delete_confirm() : m.common_remove_from_openpost()}
-	description={
-		removalKind === 'delete' ? m.day_posts_delete_body() : m.publication_remove_description()
-	}
+	description={removalKind === 'delete'
+		? m.day_posts_delete_body()
+		: m.publication_remove_description()}
 	confirmLabel={removalKind === 'delete' ? undefined : m.common_remove_from_openpost()}
 	onConfirm={removeLocalRecord}
 />

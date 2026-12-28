@@ -9,6 +9,12 @@ const growth = (...points: [hours: number, metrics: Record<string, number>][]): 
 	account_id: 'account',
 	platform: 'instagram',
 	published_at: new Date(start).toISOString(),
+	metric_metadata: {
+		...Object.fromEntries(
+			['views', 'viewers'].map((key) => [key, { unit: 'count', aggregation: 'lifetime_total' }])
+		),
+		average_view_duration: { unit: 'milliseconds', aggregation: 'current_snapshot' }
+	},
 	points: points.map(([hours, metrics]) => ({
 		captured_at: new Date(start + hours * hour).toISOString(),
 		metrics
@@ -17,11 +23,11 @@ const growth = (...points: [hours: number, metrics: Record<string, number>][]): 
 
 describe('post growth', () => {
 	it('puts the reel numbers first and hides wider totals that add nothing', () => {
-		const { points } = growth([
+		const reel = growth([
 			1,
 			{ likes: 2, total_views: 40, total_likes: 5, views: 40, skip_rate: 4100, facebook_views: 3 }
 		]);
-		expect(growthMetrics(points)).toEqual([
+		expect(growthMetrics(reel)).toEqual([
 			'views',
 			'skip_rate',
 			'likes',
@@ -45,14 +51,33 @@ describe('post growth', () => {
 	it('spreads a gain over the hours between two uneven readings', () => {
 		const readings = readingsOf(growth([1, { views: 40 }], [4, { views: 100 }]), 'views');
 		expect(totalSteps(readings, 1).map(({ value }) => value)).toEqual([0, 40, 60, 80, 100]);
-		const hourly = hourlySteps(readings, 1);
-		expect(hourly.map(({ value }) => value)).toEqual([40, 20, 20, 20]);
-		expect(hourly[2]).toMatchObject({ before: { value: 40 }, after: { value: 100 } });
+		expect(hourlySteps(readings, 1).map(({ value }) => value)).toEqual([40, 20, 20, 20]);
 	});
 
 	it('keeps the last short step a rate per hour', () => {
-		const readings = readingsOf(growth([1.5, { views: 30 }]), 'views');
+		const readings = readingsOf(growth([1, { views: 20 }], [1.5, { views: 30 }]), 'views');
 		expect(hourlySteps(readings, 1).map(({ value }) => value)).toEqual([20, 20]);
+	});
+
+	it('gives a wide bar its own gain, not the gain of the hour in its middle', () => {
+		const readings = readingsOf(
+			growth([1, { views: 10 }], [2, { views: 100 }], [3, { views: 100 }]),
+			'views'
+		);
+		const [bar] = hourlySteps(readings, 3);
+		expect(bar).toMatchObject({ at: start, end: start + 3 * hour, gained: 100 });
+		expect(bar?.value).toBeCloseTo(33.3, 1);
+	});
+
+	it('does not invent a start for a post first read days later', () => {
+		const late = growth([100, { views: 48_000 }], [101, { views: 48_010 }]);
+		expect(readingsOf(late, 'views').map(({ value }) => value)).toEqual([48_000, 48_010]);
+		expect(readingsOf(growth([1, { views: 40 }]), 'views')).toHaveLength(1);
+	});
+
+	it('keeps a wider total that once differed', () => {
+		const reel = growth([1, { views: 40, total_views: 45 }], [2, { views: 90, total_views: 90 }]);
+		expect(growthMetrics(reel)).toContain('total_views');
 	});
 
 	it('widens the steps when a month would not fit', () => {

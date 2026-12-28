@@ -80,15 +80,15 @@ func TestPostGrowthReturnsEveryReadingInOrder(t *testing.T) {
 	account := seedAnalyticsAccount(t, db, "")
 	now := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
 	rendition := seedReel(t, db, &account, now)
-	read := func(id string, at time.Time, values platform.AnalyticsValues) {
+	read := func(id string, at time.Time, metadata string, values platform.AnalyticsValues) {
 		metrics, err := json.Marshal(values)
 		require.NoError(t, err)
 		_, err = db.NewInsert().Model(&models.AnalyticsRenditionSnapshot{ID: id, WorkspaceID: account.WorkspaceID, PublicationID: rendition.PublicationID,
-			RenditionID: rendition.ID, SocialAccountID: account.ID, Platform: "instagram", MetricsJSON: string(metrics), MetricMetadataJSON: "{}", CaptureKey: id, CapturedAt: at}).Exec(t.Context())
+			RenditionID: rendition.ID, SocialAccountID: account.ID, Platform: "instagram", MetricsJSON: string(metrics), MetricMetadataJSON: metadata, CaptureKey: id, CapturedAt: at}).Exec(t.Context())
 		require.NoError(t, err)
 	}
-	read("second", now.Add(time.Hour), platform.AnalyticsValues{platform.MetricViews: 90, platform.MetricAverageViewDuration: 14250})
-	read("first", now, platform.AnalyticsValues{platform.MetricViews: 40})
+	read("second", now.Add(time.Hour), `{"views":{"unit":"count","aggregation":"lifetime_total"},"average_view_duration":{"unit":"milliseconds","aggregation":"current_snapshot"}}`, platform.AnalyticsValues{platform.MetricViews: 90, platform.MetricAverageViewDuration: 14250})
+	read("first", now, "{}", platform.AnalyticsValues{platform.MetricViews: 40})
 	service := NewService(db, staticTokenSource{})
 
 	growth, err := service.PostGrowth(t.Context(), account.WorkspaceID, rendition.PublicationID)
@@ -101,6 +101,9 @@ func TestPostGrowthReturnsEveryReadingInOrder(t *testing.T) {
 	require.EqualValues(t, 40, growth[0].Points[0].Metrics[platform.MetricViews])
 	require.NotContains(t, growth[0].Points[0].Metrics, platform.MetricAverageViewDuration)
 	require.EqualValues(t, 14250, growth[0].Points[1].Metrics[platform.MetricAverageViewDuration])
+
+	require.Equal(t, platform.AnalyticsMetricUnitMilliseconds, growth[0].Metadata[platform.MetricAverageViewDuration].Unit)
+	require.Equal(t, platform.AnalyticsMetricAggregationLifetimeTotal, growth[0].Metadata[platform.MetricViews].Aggregation)
 
 	other, err := service.PostGrowth(t.Context(), "another-workspace", rendition.PublicationID)
 	require.NoError(t, err)
