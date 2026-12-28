@@ -334,7 +334,7 @@ func (s *Service) refreshWorkspace(ctx context.Context, workspaceID string, forc
 			continue
 		}
 		support := engagement.EngagementSupport()
-		if missing := platform.MissingAnalyticsScopes(account.GrantedScopes, support.RequiredScopes); len(missing) > 0 {
+		if missing := platform.MissingAnalyticsScopes(account.GrantedScopes, platform.CommentScopes(account.SocialAccount, support)); len(missing) > 0 {
 			if post.ErrorCode != "missing_scope" || !post.NextSyncAt.After(now) {
 				account.unscoped = append(account.unscoped, post.RenditionID)
 			}
@@ -410,7 +410,7 @@ func (s *Service) syncEngagement(ctx context.Context, renditionID string) error 
 		return s.recordState(ctx, rendition.ID, account, "unsupported", "unsupported", "Engagement collection is not supported for this provider.", true, 0, 0)
 	}
 	support := commenter.EngagementSupport()
-	if missing := platform.MissingAnalyticsScopes(account.GrantedScopes, support.RequiredScopes); len(missing) > 0 {
+	if missing := platform.MissingAnalyticsScopes(account.GrantedScopes, platform.CommentScopes(account, support)); len(missing) > 0 {
 		return s.recordState(ctx, rendition.ID, account, "permission_required", "missing_scope", "Reconnect this account and grant engagement access.", false, 24*time.Hour, 0)
 	}
 	token, err := s.engagementToken(ctx, account)

@@ -653,7 +653,7 @@ func (s *Service) hasExternalDiscoveryScopes(account models.SocialAccount) bool 
 	if adapter == nil {
 		return false
 	}
-	if missing := platform.MissingAnalyticsScopes(account.GrantedScopes, adapter.EngagementSupport().RequiredScopes); len(missing) > 0 {
+	if missing := platform.MissingAnalyticsScopes(account.GrantedScopes, platform.CommentScopes(account, adapter.EngagementSupport())); len(missing) > 0 {
 		return false
 	}
 	if extReply := s.externalReplyActivityAdapter(account); extReply != nil {
@@ -1658,7 +1658,7 @@ func (s *Service) prepareExternalPostCommentRead(
 	}
 	support := commenter.EngagementSupport()
 	if account.PublishingConnectionID == "" {
-		if missing := platform.MissingAnalyticsScopes(account.GrantedScopes, support.RequiredScopes); len(missing) > 0 {
+		if missing := platform.MissingAnalyticsScopes(account.GrantedScopes, platform.CommentScopes(account, support)); len(missing) > 0 {
 			return nil, "", ctx, false, s.recordExternalPostError(ctx, state.ID, authority, setting.Generation, "permission_required", "missing_scope", "Reconnect this account and grant engagement access.", 24*time.Hour)
 		}
 	}

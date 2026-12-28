@@ -718,6 +718,7 @@ func (s *Service) supportForEngagement(account models.SocialAccount, adapter any
 	var choices []platform.EngagementSupport
 	if comments, ok := adapter.(engagementSupporter); ok {
 		support := comments.EngagementSupport()
+		support.RequiredScopes = platform.CommentScopes(account, support)
 		if support.Enabled {
 			choices = append(choices, support)
 		}

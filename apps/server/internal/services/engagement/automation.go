@@ -355,7 +355,7 @@ func (s *Service) CheckAutomationAccount(ctx context.Context, authority workspac
 	if adapter == nil || !adapter.EngagementSupport().Enabled || !adapter.EngagementSupport().CanReply {
 		return errors.New("comment replies are unavailable for this account")
 	}
-	if len(platform.MissingAnalyticsScopes(current.Account.GrantedScopes, adapter.EngagementSupport().RequiredScopes)) > 0 {
+	if len(platform.MissingAnalyticsScopes(current.Account.GrantedScopes, platform.CommentScopes(current.Account, adapter.EngagementSupport()))) > 0 {
 		return errors.New("reconnect the account with comment permissions")
 	}
 	if private {
@@ -524,7 +524,7 @@ func (s *Service) automationAccountEligibility(account models.SocialAccount) err
 	if !support.Enabled || !support.CanReply {
 		return errors.New("comment replies are unavailable for this account")
 	}
-	if len(platform.MissingAnalyticsScopes(account.GrantedScopes, support.RequiredScopes)) > 0 {
+	if len(platform.MissingAnalyticsScopes(account.GrantedScopes, platform.CommentScopes(account, support))) > 0 {
 		return errors.New("reconnect the account with comment permissions")
 	}
 	return nil
