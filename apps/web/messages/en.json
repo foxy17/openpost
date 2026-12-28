@@ -9559,6 +9559,7 @@
 	"post_growth_per_hour": "Per hour",
 	"post_growth_view": "How growth is shown",
 	"post_growth_gained": "About {value} from {from} to {to}",
+	"post_growth_gained_rate": "About {value} from {from} to {to}, {rate} per hour",
 	"post_growth_estimate": "About {value} at {time}",
 	"post_growth_waiting": "Growth appears after the second reading.",
 	"post_growth_checked": "Checked {time}. Instagram can take up to 48 hours to update its numbers.",

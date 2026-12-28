@@ -100,13 +100,13 @@
 			return step.measured ? `${words.value} · ${words.time}` : m.post_growth_estimate(words);
 		}
 		const bar = gains[scrubbed];
-		return bar
-			? m.post_growth_gained({
-					value: `${bar.gained >= 0 ? '+' : ''}${format(bar.gained)}`,
-					from: time(bar.at),
-					to: time(bar.end)
-				})
-			: '';
+		if (!bar) return '';
+		const signed = (value: number) => `${value >= 0 ? '+' : ''}${format(value)}`;
+		const words = { value: signed(bar.gained), from: time(bar.at), to: time(bar.end) };
+		// The bar's height is a rate, which is the gain itself only over a whole hour.
+		return bar.gained === bar.value
+			? m.post_growth_gained(words)
+			: m.post_growth_gained_rate({ ...words, rate: signed(bar.value) });
 	});
 	const chart = $derived({
 		x: (step: { at: number }) => time(step.at),

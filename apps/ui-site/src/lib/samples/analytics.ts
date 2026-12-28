@@ -162,7 +162,8 @@ function content(result: PostResult): Content {
 /** Readings that rise fast at first and level off at today's numbers. */
 function growth(item: Content): Schemas['PostGrowth'] {
 	const start = Date.parse(item.published_at);
-	const end = Date.parse(syncedAt);
+	const synced = Date.parse(syncedAt);
+	const end = synced > start ? synced : Date.parse(iso(now));
 	const checks = 48;
 	return {
 		rendition_id: item.rendition_id ?? '',

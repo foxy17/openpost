@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/svelte-query';
 import type { PostGrowth as Growth } from '@openpost/query-catalog';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { cleanup, render } from 'vitest-browser-svelte';
 import { client } from '#lib/api/client.ts';
@@ -8,8 +8,13 @@ import { queryClient } from '#lib/query/client.ts';
 import PostGrowth from './post-growth.svelte';
 import '../../layout.css';
 
+// Dates gain a year once they are far from today.
+beforeEach(() => {
+	vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-29T00:00:00Z') });
+});
 afterEach(() => {
 	cleanup();
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 	queryClient.clear();
 });
@@ -72,6 +77,16 @@ it('shows watch time in seconds and skip rate as a percentage, without a gain pe
 	await watch.click();
 	await expect.element(watch).toHaveAttribute('aria-selected', 'true');
 	await expect.element(page.getByRole('button', { name: 'Per hour' })).not.toBeInTheDocument();
+});
+
+it('gives the hourly rate of a bar that is not one whole hour', async () => {
+	show([{ ...reel, points: [reading('15:00', { views: 40 }), reading('15:30', { views: 60 })] }]);
+	await page.getByRole('button', { name: 'Per hour' }).click();
+	await page.getByRole('group', { name: 'Views, Per hour' }).click();
+	await userEvent.keyboard('{End}');
+	await expect
+		.element(page.getByTestId('post-growth-readout'))
+		.toHaveTextContent('About +20 from Dec 28, 3:00 PM to Dec 28, 3:30 PM, +40 per hour');
 });
 
 it('dates a number by its own last reading', async () => {
