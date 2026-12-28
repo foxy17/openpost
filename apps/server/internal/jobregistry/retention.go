@@ -30,9 +30,9 @@ const (
 // recurringJobTypes are the scheduled collection, sweep and maintenance kinds
 // whose completed runs use RecurringCompletedJobRetention.
 var recurringJobTypes = []string{
-	TypeAnalyticsSweep, TypeAnalyticsAccount, TypeAnalyticsRendition,
+	TypeAnalyticsSweep, TypeAnalyticsAccount, TypeAnalyticsRendition, TypeAnalyticsExternal,
 	TypeEngagementSweep, TypeEngagementSync, TypeEngagementExternalSync, TypeEngagementAccountSync,
-	TypeMessagingSweep, TypeMessagesSync, TypeFeedbackChatSync,
+	TypeMessagingSweep, TypeMessagesSync, TypeFeedbackChatSync, TypeOwnerGitHub, TypeOwnerTriage,
 	TypeRepostSweep, TypeRepostEvaluate,
 	TypeQueueReminderSweep, TypeYouTubeProfileSweep, TypeYouTubeProfileAccount,
 	TypeTrackedLinkSweep, TypeWorkflowSweep, TypeWorkflowPoll, TypeScheduledAccountCheck,

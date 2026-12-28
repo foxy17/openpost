@@ -1036,23 +1036,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/owner/github": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Refresh public OpenPost issues */
-        post: operations["owner-import-github"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/owner/inbox": {
         parameters: {
             query?: never;
@@ -1156,23 +1139,6 @@ export interface paths {
         head?: never;
         /** Update triage or add a private note */
         patch: operations["triage-owner-issue"];
-        trace?: never;
-    };
-    "/admin/owner/issues/{id}/suggest": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Suggest priority without changing an issue */
-        post: operations["owner-suggest-triage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/admin/owner/organizations/{organization_id}/subscription": {
@@ -1431,6 +1397,41 @@ export interface paths {
         get: operations["export-analytics"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/analytics/external/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check external post tracking and backfill progress */
+        get: operations["get-external-analytics"];
+        /** Configure automatic tracking and available post history */
+        put: operations["configure-external-analytics"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/analytics/external/{account_id}/track": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify and track a published post by URL */
+        post: operations["track-external-post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10510,6 +10511,23 @@ export interface components {
             /** @description Ownership transfer ID */
             id: string;
         };
+        ConfigureExternalAnalyticsInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/ConfigureExternalAnalyticsInputBody.json
+             */
+            readonly $schema?: string;
+            automatic: boolean;
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description -1 for all available history, 0 to start now, or the number of past days
+             * @enum {integer}
+             */
+            history_days: -1 | 0 | 30 | 90 | 365;
+            workspace_id: string;
+        };
         ConfirmConnectionLinkInputBody: {
             /**
              * Format: uri
@@ -10745,10 +10763,12 @@ export interface components {
             visibility?: components["schemas"]["ContentVisibility"];
         };
         ContentReference: {
+            /** @description A post published outside OpenPost. Set instead of the publication and rendition. */
+            external_post_id?: string;
             publication_id?: string;
             rendition_id?: string;
             /** @enum {string} */
-            type: "openpost";
+            type: "openpost" | "external";
         };
         ContentVisibility: {
             /** @enum {string} */
@@ -12673,6 +12693,37 @@ export interface components {
             readonly $schema?: string;
             /** @description The picture in the Media library */
             media_id: string;
+        };
+        ExternalAnalyticsLink: {
+            status: string;
+            url: string;
+        };
+        ExternalAnalyticsState: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/ExternalAnalyticsState.json
+             */
+            readonly $schema?: string;
+            account_id: string;
+            automatic: boolean;
+            enabled: boolean;
+            /** Format: int64 */
+            history_days: number;
+            /** Format: date-time */
+            last_scan_at?: string;
+            links: components["schemas"]["ExternalAnalyticsLink"][];
+            /** Format: int64 */
+            measured: number;
+            /** Format: date-time */
+            next_scan_at?: string;
+            reason?: string;
+            status: string;
+            supported: boolean;
+            /** Format: int64 */
+            tracked: number;
+            /** @description Only new posts received through verified updates. History and tracking by URL are unavailable. */
+            updates_only?: boolean;
         };
         ExternalApplicationResponse: {
             allowed_scopes: string;
@@ -14878,6 +14929,9 @@ export interface components {
              * @example https://example.com/api/v1/schemas/ListOwnerIssuesOutputBody.json
              */
             readonly $schema?: string;
+            /** Format: date-time */
+            github_synced_at?: string;
+            github_unavailable?: boolean;
             issues: components["schemas"]["OwnerIssue"][] | null;
             more: boolean;
         };
@@ -16273,6 +16327,7 @@ export interface components {
             /** Format: date-time */
             active: string | null;
             admin: boolean;
+            avatar_url?: string;
             email: string;
             /** @enum {string} */
             email_availability: "available" | "unverified" | "unsubscribed" | "unavailable";
@@ -16328,27 +16383,6 @@ export interface components {
             readonly $schema?: string;
             /** Format: int64 */
             queued: number;
-        };
-        OwnerGitHubInputBody: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/v1/schemas/OwnerGitHubInputBody.json
-             */
-            readonly $schema?: string;
-            /** Format: int64 */
-            page: number;
-        };
-        OwnerGitHubOutputBody: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/v1/schemas/OwnerGitHubOutputBody.json
-             */
-            readonly $schema?: string;
-            /** Format: int64 */
-            imported: number;
-            more: boolean;
         };
         OwnerInboxItem: {
             /** Format: date-time */
@@ -16436,6 +16470,8 @@ export interface components {
             /** Format: int64 */
             occurrences: number;
             priority: string;
+            priority_override?: boolean;
+            priority_reason?: string;
             source: string;
             state: string;
             summary: string;
@@ -16453,7 +16489,7 @@ export interface components {
             readonly $schema?: string;
             note?: string;
             /** @enum {string} */
-            priority?: "urgent" | "high" | "normal" | "low";
+            priority?: "urgent" | "high" | "normal" | "low" | "automatic";
             /** @enum {string} */
             state?: "open" | "acknowledged" | "watching" | "resolved";
         };
@@ -16639,16 +16675,6 @@ export interface components {
             /** Format: int64 */
             days: number;
             subscription: components["schemas"]["OwnerSubscription"];
-        };
-        OwnerSuggestionOutputBody: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/v1/schemas/OwnerSuggestionOutputBody.json
-             */
-            readonly $schema?: string;
-            priority: string;
-            reason: string;
         };
         OwnershipTransferResponse: {
             /**
@@ -16928,9 +16954,12 @@ export interface components {
             rewrite: boolean;
         };
         PostGain: {
+            /** @description Set only for a post published outside OpenPost */
+            external_post_id?: string;
             /** @description Networks measured in the run, largest gain first */
             platforms: string[];
-            publication_id: string;
+            /** @description Omitted for a post published outside OpenPost */
+            publication_id?: string;
             /** Format: int64 */
             value: number;
         };
@@ -21612,11 +21641,16 @@ export interface components {
             title: components["schemas"]["ThemeTypographyRoleTokens"];
         };
         TimelinePost: {
+            /** @description Set only for a post published outside OpenPost */
+            external_post_id?: string;
+            /** @description Where to open a post published outside OpenPost */
+            external_url?: string;
             media_id?: string;
             /** @enum {string} */
             media_type?: "image" | "video";
             platforms: string[] | null;
-            publication_id: string;
+            /** @description Omitted for a post published outside OpenPost */
+            publication_id?: string;
             /** Format: date-time */
             published_at: string;
             title: string;
@@ -21646,6 +21680,8 @@ export interface components {
             week: components["schemas"]["TodayWeek"];
         };
         TodayBestPost: {
+            external_post_id?: string;
+            external_url?: string;
             media_id?: string;
             /** @enum {string} */
             media_type?: "image" | "video";
@@ -21767,6 +21803,17 @@ export interface components {
             mute_applies: boolean;
             presentation_key: string;
             transactional: boolean;
+        };
+        TrackExternalPostInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/TrackExternalPostInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description HTTPS permalink to a post by this connected account. */
+            url: string;
+            workspace_id: string;
         };
         TrackedLink: {
             /**
@@ -22890,7 +22937,7 @@ export interface components {
             latest: string;
             /** @description Times posts were seen, as the networks count it. Repeat views count, so it is not a number of people. */
             seen?: components["schemas"]["DayCount"];
-            /** @description Posts that went out */
+            /** @description Posts OpenPost sent */
             sent: components["schemas"]["DayCount"];
             /**
              * Format: date
@@ -22902,6 +22949,10 @@ export interface components {
             timezone: string;
         };
         WeekBest: {
+            /** @description Set only for a post published outside OpenPost */
+            external_post_id?: string;
+            /** @description Where to open a post published outside OpenPost */
+            external_url?: string;
             /**
              * Format: int64
              * @description What this post gained in the week
@@ -22910,11 +22961,12 @@ export interface components {
             /** @enum {string} */
             kind: "views" | "engagements";
             platform: string;
-            publication_id: string;
+            /** @description Omitted for a post published outside OpenPost */
+            publication_id?: string;
             /** Format: date-time */
             published_at: string;
-            /** @description The output that gained most */
-            rendition_id: string;
+            /** @description The output that gained most. Omitted for a post published outside OpenPost. */
+            rendition_id?: string;
             title: string;
             /**
              * Format: int64
@@ -25068,6 +25120,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ErrorModel"];
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -25220,6 +25281,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ErrorModel"];
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -25299,6 +25369,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ErrorModel"];
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -25370,6 +25449,15 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -27786,66 +27874,6 @@ export interface operations {
             };
         };
     };
-    "owner-import-github": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OwnerGitHubInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OwnerGitHubOutputBody"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
     "list-owner-inbox": {
         parameters: {
             query?: {
@@ -28532,64 +28560,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OwnerIssueSavedOutputBody"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    "owner-suggest-triage": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OwnerSuggestionOutputBody"];
                 };
             };
             /** @description Unauthorized */
@@ -29686,6 +29656,271 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-external-analytics": {
+        parameters: {
+            query: {
+                workspace_id: string;
+            };
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalAnalyticsState"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "configure-external-analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigureExternalAnalyticsInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalAnalyticsState"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "track-external-post": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackExternalPostInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalAnalyticsState"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -35217,6 +35452,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ErrorModel"];
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -35375,6 +35619,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ErrorModel"];
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
             /** @description Internal Server Error */
             500: {
                 headers: {
@@ -35523,6 +35776,15 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

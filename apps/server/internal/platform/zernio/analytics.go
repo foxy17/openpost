@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"net/http"
 	"net/url"
 	"time"
 
@@ -13,14 +14,17 @@ import (
 
 type measurement struct {
 	AccountID, ProfileID, Platform, PlatformPostID, SyncStatus string
+	ExternalPostID                                             string
+	IsOwner                                                    *bool
 	Metrics                                                    map[string]*json.Number
 }
 
 type metricsPage struct {
 	Data []measurement
 	Meta struct {
-		FromDate string `json:"fromDate"`
-		ToDate   string `json:"toDate"`
+		FromDate   string   `json:"fromDate"`
+		ToDate     string   `json:"toDate"`
+		MissingIDs []string `json:"missingIds"`
 	}
 }
 
@@ -31,10 +35,27 @@ type accountMetricSpec struct {
 	signed      bool
 }
 
-var postMetrics = map[string]string{
+var postCounts = map[string]string{
 	"likes": platform.MetricLikes, "comments": platform.MetricComments, "shares": platform.MetricShares,
 	"saves": platform.MetricSaves, "clicks": platform.MetricClicks, "impressions": platform.MetricImpressions,
 	"reach": platform.MetricReach, "views": platform.MetricViews, "engagement": platform.MetricEngagements,
+	"follows": "follows", "profileViews": "profile_views", "websiteClicks": "website_clicks",
+	"sends": "sends", "replays": "replays", "reposts": platform.MetricReposts,
+}
+
+// Zernio returns percentages except for TikTok's completion ratio (0 to 1).
+// Rates and averages describe the latest reading and cannot be summed.
+var postMeasurements = map[string]struct {
+	metric      string
+	unit        platform.AnalyticsMetricUnit
+	aggregation platform.AnalyticsMetricAggregation
+	multiplier  float64
+}{
+	"totalWatchTime":   {"total_watch_time", platform.AnalyticsMetricUnitMilliseconds, platform.AnalyticsMetricAggregationLifetimeTotal, 1},
+	"averageWatchTime": {platform.MetricAverageViewDuration, platform.AnalyticsMetricUnitMilliseconds, platform.AnalyticsMetricAggregationCurrentSnapshot, 1},
+	"engagementRate":   {"engagement_rate", platform.AnalyticsMetricUnitBasisPoints, platform.AnalyticsMetricAggregationCurrentSnapshot, 100},
+	"skipRate":         {"skip_rate", platform.AnalyticsMetricUnitBasisPoints, platform.AnalyticsMetricAggregationCurrentSnapshot, 100},
+	"completionRate":   {"completion_rate", platform.AnalyticsMetricUnitBasisPoints, platform.AnalyticsMetricAggregationCurrentSnapshot, 10000},
 }
 
 // accountMetricSpecs maps every metric returned by GET /v2/metrics/accounts
@@ -77,7 +98,9 @@ var accountMetricSpecs = map[string]accountMetricSpec{
 func (f *Features) fetchMetricsPage(ctx context.Context, path string) (metricsPage, error) {
 	var page metricsPage
 	if err := f.get(ctx, path, &page); err != nil {
-		if errors.Is(err, ErrForbidden) || errors.Is(err, ErrUnauthorized) {
+		var httpErr *platform.HTTPError
+		if errors.Is(err, ErrForbidden) || errors.Is(err, ErrUnauthorized) ||
+			(errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusPaymentRequired) {
 			return metricsPage{}, platform.NewAnalyticsError(platform.AnalyticsStatusPermissionRequired, "zernio_access")
 		}
 		return metricsPage{}, err
@@ -148,14 +171,8 @@ func (f *Features) FetchContentAnalyticsMeasurements(ctx context.Context, _ stri
 		if !f.matches(row.AccountID, row.Platform) || row.ProfileID != f.state.ProfileID || row.PlatformPostID != post {
 			continue
 		}
-		if row.SyncStatus != "synced" {
-			if row.SyncStatus == "unavailable" {
-				return nil, platform.NewAnalyticsError(platform.AnalyticsStatusUnsupported, "zernio_unavailable")
-			}
-			if row.SyncStatus == "failed" {
-				return nil, platform.NewAnalyticsError(platform.AnalyticsStatusFailed, "zernio_sync_failed")
-			}
-			break
+		if err := row.contentStatus(input.PublishedByOpenPost); err != nil {
+			return nil, err
 		}
 		measurements, err := row.contentMeasurements()
 		if err != nil {
@@ -166,6 +183,23 @@ func (f *Features) FetchContentAnalyticsMeasurements(ctx context.Context, _ stri
 		}
 	}
 	return nil, platform.NewAnalyticsError(platform.AnalyticsStatusPending, "zernio_not_synced")
+}
+
+func (row measurement) contentStatus(hasDelivery bool) error {
+	switch row.SyncStatus {
+	case "unavailable":
+		return platform.NewAnalyticsError(platform.AnalyticsStatusUnsupported, "zernio_unavailable")
+	case "failed":
+		return platform.NewAnalyticsError(platform.AnalyticsStatusFailed, "zernio_sync_failed")
+	case "synced":
+	default:
+		return platform.NewAnalyticsError(platform.AnalyticsStatusPending, "zernio_not_synced")
+	}
+	// Older tracked Pins may predate the ownership check at discovery.
+	if (row.IsOwner != nil && !*row.IsOwner) || (row.Platform == "pinterest" && row.IsOwner == nil && !hasDelivery) {
+		return platform.NewAnalyticsError(platform.AnalyticsStatusUnsupported, "zernio_not_owner")
+	}
+	return nil
 }
 
 func resolveAccountPeriod(metaFrom, metaTo string, input platform.AccountAnalyticsRequest) (*time.Time, *time.Time) {
@@ -220,7 +254,7 @@ func (row measurement) accountMeasurements(periodStart, periodEnd *time.Time) (p
 
 func (row measurement) contentMeasurements() (platform.AnalyticsMeasurements, error) {
 	measurements := make(platform.AnalyticsMeasurements)
-	for key, metric := range postMetrics {
+	for key, metric := range postCounts {
 		raw := row.Metrics[key]
 		if raw == nil {
 			continue
@@ -229,15 +263,27 @@ func (row measurement) contentMeasurements() (platform.AnalyticsMeasurements, er
 		if err != nil {
 			return nil, err
 		}
-		if previous, ok := measurements[metric]; !ok || previous.Value < value {
-			measurements[metric] = platform.AnalyticsMeasurement{
-				Value: value,
-				AnalyticsMetricMetadata: platform.AnalyticsMetricMetadata{
-					Unit:        platform.AnalyticsMetricUnitCount,
-					Aggregation: platform.AnalyticsMetricAggregationLifetimeTotal,
-					Source:      "zernio",
-				},
-			}
+		measurements[metric] = platform.AnalyticsMeasurement{
+			Value: value,
+			AnalyticsMetricMetadata: platform.AnalyticsMetricMetadata{
+				Unit: platform.AnalyticsMetricUnitCount, Aggregation: platform.AnalyticsMetricAggregationLifetimeTotal, Source: "zernio",
+			},
+		}
+	}
+	for key, spec := range postMeasurements {
+		raw := row.Metrics[key]
+		if raw == nil {
+			continue
+		}
+		value, err := scaledMetric(raw, spec.multiplier, false)
+		if err != nil {
+			return nil, err
+		}
+		measurements[spec.metric] = platform.AnalyticsMeasurement{
+			Value: value,
+			AnalyticsMetricMetadata: platform.AnalyticsMetricMetadata{
+				Unit: spec.unit, Aggregation: spec.aggregation, Source: "zernio",
+			},
 		}
 	}
 	return measurements, nil
@@ -245,15 +291,20 @@ func (row measurement) contentMeasurements() (platform.AnalyticsMeasurements, er
 
 func parseMetricNumber(raw *json.Number, unit platform.AnalyticsMetricUnit, signed bool) (int64, error) {
 	if unit == platform.AnalyticsMetricUnitBasisPoints {
-		v, err := raw.Float64()
-		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || (!signed && v < 0) {
-			return 0, errResponse
-		}
-		return int64(math.Round(v * 100)), nil
+		return scaledMetric(raw, 100, signed)
 	}
 	v, err := raw.Int64()
 	if err != nil || (!signed && v < 0) {
 		return 0, errResponse
 	}
 	return v, nil
+}
+
+func scaledMetric(raw *json.Number, multiplier float64, signed bool) (int64, error) {
+	v, err := raw.Float64()
+	scaled := math.Round(v * multiplier)
+	if err != nil || math.IsNaN(scaled) || scaled >= math.MaxInt64 || scaled < math.MinInt64 || (!signed && v < 0) {
+		return 0, errResponse
+	}
+	return int64(scaled), nil
 }

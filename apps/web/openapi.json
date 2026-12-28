@@ -4633,6 +4633,38 @@
 				"required": ["id"],
 				"type": "object"
 			},
+			"ConfigureExternalAnalyticsInputBody": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": [
+							"https://example.com/api/v1/schemas/ConfigureExternalAnalyticsInputBody.json"
+						],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"automatic": {
+						"type": "boolean"
+					},
+					"enabled": {
+						"type": "boolean"
+					},
+					"history_days": {
+						"description": "-1 for all available history, 0 to start now, or the number of past days",
+						"enum": [-1, 0, 30, 90, 365],
+						"format": "int64",
+						"type": "integer"
+					},
+					"workspace_id": {
+						"minLength": 1,
+						"type": "string"
+					}
+				},
+				"required": ["workspace_id", "enabled", "automatic", "history_days"],
+				"type": "object"
+			},
 			"ConfirmConnectionLinkInputBody": {
 				"additionalProperties": false,
 				"properties": {
@@ -5160,6 +5192,10 @@
 			"ContentReference": {
 				"additionalProperties": false,
 				"properties": {
+					"external_post_id": {
+						"description": "A post published outside OpenPost. Set instead of the publication and rendition.",
+						"type": "string"
+					},
 					"publication_id": {
 						"type": "string"
 					},
@@ -5167,7 +5203,7 @@
 						"type": "string"
 					},
 					"type": {
-						"enum": ["openpost"],
+						"enum": ["openpost", "external"],
 						"type": "string"
 					}
 				},
@@ -9479,6 +9515,91 @@
 					}
 				},
 				"required": ["media_id"],
+				"type": "object"
+			},
+			"ExternalAnalyticsLink": {
+				"additionalProperties": false,
+				"properties": {
+					"status": {
+						"type": "string"
+					},
+					"url": {
+						"type": "string"
+					}
+				},
+				"required": ["url", "status"],
+				"type": "object"
+			},
+			"ExternalAnalyticsState": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/ExternalAnalyticsState.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"account_id": {
+						"type": "string"
+					},
+					"automatic": {
+						"type": "boolean"
+					},
+					"enabled": {
+						"type": "boolean"
+					},
+					"history_days": {
+						"format": "int64",
+						"type": "integer"
+					},
+					"last_scan_at": {
+						"format": "date-time",
+						"type": "string"
+					},
+					"links": {
+						"items": {
+							"$ref": "#/components/schemas/ExternalAnalyticsLink"
+						},
+						"type": "array"
+					},
+					"measured": {
+						"format": "int64",
+						"type": "integer"
+					},
+					"next_scan_at": {
+						"format": "date-time",
+						"type": "string"
+					},
+					"reason": {
+						"type": "string"
+					},
+					"status": {
+						"type": "string"
+					},
+					"supported": {
+						"type": "boolean"
+					},
+					"tracked": {
+						"format": "int64",
+						"type": "integer"
+					},
+					"updates_only": {
+						"description": "Only new posts received through verified updates. History and tracking by URL are unavailable.",
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"account_id",
+					"supported",
+					"enabled",
+					"automatic",
+					"history_days",
+					"status",
+					"tracked",
+					"measured",
+					"links"
+				],
 				"type": "object"
 			},
 			"ExternalApplicationResponse": {
@@ -14804,6 +14925,13 @@
 						"readOnly": true,
 						"type": "string"
 					},
+					"github_synced_at": {
+						"format": "date-time",
+						"type": "string"
+					},
+					"github_unavailable": {
+						"type": "boolean"
+					},
 					"issues": {
 						"items": {
 							"$ref": "#/components/schemas/OwnerIssue"
@@ -18088,6 +18216,9 @@
 					"admin": {
 						"type": "boolean"
 					},
+					"avatar_url": {
+						"type": "string"
+					},
 					"email": {
 						"type": "string"
 					},
@@ -18228,47 +18359,6 @@
 					}
 				},
 				"required": ["queued"],
-				"type": "object"
-			},
-			"OwnerGitHubInputBody": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/OwnerGitHubInputBody.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"page": {
-						"format": "int64",
-						"maximum": 1000,
-						"minimum": 1,
-						"type": "integer"
-					}
-				},
-				"required": ["page"],
-				"type": "object"
-			},
-			"OwnerGitHubOutputBody": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/OwnerGitHubOutputBody.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"imported": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"more": {
-						"type": "boolean"
-					}
-				},
-				"required": ["imported", "more"],
 				"type": "object"
 			},
 			"OwnerInboxItem": {
@@ -18497,6 +18587,12 @@
 					"priority": {
 						"type": "string"
 					},
+					"priority_override": {
+						"type": "boolean"
+					},
+					"priority_reason": {
+						"type": "string"
+					},
 					"source": {
 						"type": "string"
 					},
@@ -18553,7 +18649,7 @@
 						"type": "string"
 					},
 					"priority": {
-						"enum": ["urgent", "high", "normal", "low"],
+						"enum": ["urgent", "high", "normal", "low", "automatic"],
 						"type": "string"
 					},
 					"state": {
@@ -19067,26 +19163,6 @@
 					}
 				},
 				"required": ["confirmation", "subscription", "action", "days"],
-				"type": "object"
-			},
-			"OwnerSuggestionOutputBody": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/OwnerSuggestionOutputBody.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"priority": {
-						"type": "string"
-					},
-					"reason": {
-						"type": "string"
-					}
-				},
-				"required": ["priority", "reason"],
 				"type": "object"
 			},
 			"OwnershipTransferResponse": {
@@ -19682,6 +19758,10 @@
 			"PostGain": {
 				"additionalProperties": false,
 				"properties": {
+					"external_post_id": {
+						"description": "Set only for a post published outside OpenPost",
+						"type": "string"
+					},
 					"platforms": {
 						"description": "Networks measured in the run, largest gain first",
 						"items": {
@@ -19690,6 +19770,7 @@
 						"type": "array"
 					},
 					"publication_id": {
+						"description": "Omitted for a post published outside OpenPost",
 						"type": "string"
 					},
 					"value": {
@@ -19697,7 +19778,7 @@
 						"type": "integer"
 					}
 				},
-				"required": ["publication_id", "platforms", "value"],
+				"required": ["platforms", "value"],
 				"type": "object"
 			},
 			"PostImportOverviewResponse": {
@@ -31104,6 +31185,14 @@
 			"TimelinePost": {
 				"additionalProperties": false,
 				"properties": {
+					"external_post_id": {
+						"description": "Set only for a post published outside OpenPost",
+						"type": "string"
+					},
+					"external_url": {
+						"description": "Where to open a post published outside OpenPost",
+						"type": "string"
+					},
 					"media_id": {
 						"type": "string"
 					},
@@ -31118,6 +31207,7 @@
 						"type": ["array", "null"]
 					},
 					"publication_id": {
+						"description": "Omitted for a post published outside OpenPost",
 						"type": "string"
 					},
 					"published_at": {
@@ -31128,7 +31218,7 @@
 						"type": "string"
 					}
 				},
-				"required": ["publication_id", "title", "published_at", "platforms"],
+				"required": ["title", "published_at", "platforms"],
 				"type": "object"
 			},
 			"Today": {
@@ -31194,6 +31284,12 @@
 			"TodayBestPost": {
 				"additionalProperties": false,
 				"properties": {
+					"external_post_id": {
+						"type": "string"
+					},
+					"external_url": {
+						"type": "string"
+					},
 					"media_id": {
 						"type": "string"
 					},
@@ -31503,6 +31599,30 @@
 					"email_frequencies",
 					"default_preference"
 				],
+				"type": "object"
+			},
+			"TrackExternalPostInputBody": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/TrackExternalPostInputBody.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"url": {
+						"description": "HTTPS permalink to a post by this connected account.",
+						"maxLength": 2000,
+						"minLength": 1,
+						"type": "string"
+					},
+					"workspace_id": {
+						"minLength": 1,
+						"type": "string"
+					}
+				},
+				"required": ["workspace_id", "url"],
 				"type": "object"
 			},
 			"TrackedLink": {
@@ -34025,7 +34145,7 @@
 					},
 					"sent": {
 						"$ref": "#/components/schemas/DayCount",
-						"description": "Posts that went out"
+						"description": "Posts OpenPost sent"
 					},
 					"start": {
 						"description": "First local day of the week",
@@ -34046,6 +34166,14 @@
 			"WeekBest": {
 				"additionalProperties": false,
 				"properties": {
+					"external_post_id": {
+						"description": "Set only for a post published outside OpenPost",
+						"type": "string"
+					},
+					"external_url": {
+						"description": "Where to open a post published outside OpenPost",
+						"type": "string"
+					},
 					"gained": {
 						"description": "What this post gained in the week",
 						"format": "int64",
@@ -34059,6 +34187,7 @@
 						"type": "string"
 					},
 					"publication_id": {
+						"description": "Omitted for a post published outside OpenPost",
 						"type": "string"
 					},
 					"published_at": {
@@ -34066,7 +34195,7 @@
 						"type": "string"
 					},
 					"rendition_id": {
-						"description": "The output that gained most",
+						"description": "The output that gained most. Omitted for a post published outside OpenPost.",
 						"type": "string"
 					},
 					"title": {
@@ -34078,16 +34207,7 @@
 						"type": "integer"
 					}
 				},
-				"required": [
-					"publication_id",
-					"rendition_id",
-					"platform",
-					"title",
-					"published_at",
-					"kind",
-					"gained",
-					"total"
-				],
+				"required": ["platform", "title", "published_at", "kind", "gained", "total"],
 				"type": "object"
 			},
 			"WeekCardLabels": {
@@ -37793,6 +37913,16 @@
 						},
 						"description": "Unprocessable Entity"
 					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
+					},
 					"500": {
 						"content": {
 							"application/problem+json": {
@@ -37882,6 +38012,16 @@
 							}
 						},
 						"description": "Unprocessable Entity"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
 					},
 					"500": {
 						"content": {
@@ -37980,6 +38120,16 @@
 						},
 						"description": "Unprocessable Entity"
 					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
+					},
 					"500": {
 						"content": {
 							"application/problem+json": {
@@ -38069,6 +38219,16 @@
 							}
 						},
 						"description": "Unprocessable Entity"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
 					},
 					"500": {
 						"content": {
@@ -41506,75 +41666,6 @@
 				"tags": ["Admin"]
 			}
 		},
-		"/admin/owner/github": {
-			"post": {
-				"operationId": "owner-import-github",
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/OwnerGitHubInputBody"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/OwnerGitHubOutputBody"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"401": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unauthorized"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					}
-				},
-				"summary": "Refresh public OpenPost issues",
-				"tags": ["Admin"]
-			}
-		},
 		"/admin/owner/inbox": {
 			"get": {
 				"operationId": "list-owner-inbox",
@@ -42513,76 +42604,6 @@
 					}
 				},
 				"summary": "Update triage or add a private note",
-				"tags": ["Admin"]
-			}
-		},
-		"/admin/owner/issues/{id}/suggest": {
-			"post": {
-				"operationId": "owner-suggest-triage",
-				"parameters": [
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"maxLength": 96,
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/OwnerSuggestionOutputBody"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"401": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unauthorized"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					}
-				},
-				"summary": "Suggest priority without changing an issue",
 				"tags": ["Admin"]
 			}
 		},
@@ -44127,6 +44148,331 @@
 					"idempotency": "none",
 					"retry": "transient"
 				}
+			}
+		},
+		"/analytics/external/{account_id}": {
+			"get": {
+				"operationId": "get-external-analytics",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "account_id",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"explode": false,
+						"in": "query",
+						"name": "workspace_id",
+						"required": true,
+						"schema": {
+							"minLength": 1,
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ExternalAnalyticsState"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Request"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Forbidden"
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Conflict"
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unprocessable Entity"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Internal Server Error"
+					}
+				},
+				"summary": "Check external post tracking and backfill progress",
+				"tags": ["Analytics"]
+			},
+			"put": {
+				"operationId": "configure-external-analytics",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "account_id",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ConfigureExternalAnalyticsInputBody"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ExternalAnalyticsState"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Request"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Forbidden"
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Conflict"
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unprocessable Entity"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Internal Server Error"
+					}
+				},
+				"summary": "Configure automatic tracking and available post history",
+				"tags": ["Analytics"]
+			}
+		},
+		"/analytics/external/{account_id}/track": {
+			"post": {
+				"operationId": "track-external-post",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "account_id",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/TrackExternalPostInputBody"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ExternalAnalyticsState"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Request"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Forbidden"
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Conflict"
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unprocessable Entity"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Internal Server Error"
+					}
+				},
+				"summary": "Verify and track a published post by URL",
+				"tags": ["Analytics"]
 			}
 		},
 		"/analytics/posts/{publication_id}": {
@@ -50842,6 +51188,16 @@
 						},
 						"description": "Unprocessable Entity"
 					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
+					},
 					"500": {
 						"content": {
 							"application/problem+json": {
@@ -51038,6 +51394,16 @@
 						},
 						"description": "Unprocessable Entity"
 					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
+					},
 					"500": {
 						"content": {
 							"application/problem+json": {
@@ -51218,6 +51584,16 @@
 							}
 						},
 						"description": "Unprocessable Entity"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
 					},
 					"500": {
 						"content": {

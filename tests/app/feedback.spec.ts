@@ -249,6 +249,40 @@ test.describe("Hosted feedback", () => {
     has_diagnostics: false,
   });
 
+  test("Hosted chat and the owner inbox stay in the sidebar without repeating in the profile menu", async ({
+    page,
+    request,
+  }) => {
+    const { token } = await registerUser(request, `support-${randomUUID()}@example.com`);
+    await createWorkspace(request, token, "Support");
+    await authenticatePage(page, token);
+    await enableFounderChat(page);
+    await page.goto("/publications");
+    const sidebar = page.getByTestId("sidebar-footer-navigation");
+    const trigger = page.getByTestId("profile-menu-trigger");
+    async function checkSidebarAction(name: string) {
+      const action = sidebar.getByRole("button", { name, exact: true });
+      await expect(action).toBeVisible();
+      await trigger.click();
+      await expect(page.getByRole("menuitem", { name: "Help", exact: true })).toBeVisible();
+      await expect(page.getByRole("menuitem", { name })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      return action;
+    }
+    await checkSidebarAction("Message Rodrigo");
+    await page.route(/\/api\/v1\/app\/bootstrap/, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      Object.assign(body.user, { is_admin: true, is_cloud_owner: true });
+      await route.fulfill({ response, json: body });
+    });
+    await page.reload();
+    const inbox = await checkSidebarAction("Customer inbox");
+    await inbox.click();
+    await expect(page).toHaveURL(/settings\?tab=owner-inbox/);
+    await expect(page.getByRole("dialog", { name: "Message Rodrigo" })).toHaveCount(0);
+  });
+
   test("details keep a long conversation anchored and the composer in reach", async ({
     page,
     request,

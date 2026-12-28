@@ -4,6 +4,62 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.44.1] - 2026-12-27
+
+### Fixed
+
+- Automatic backfill in Analytics now collects metrics for LinkedIn Page posts that previously appeared without numbers. [#634](https://github.com/getopenpost/openpost/issues/634)
+
+## [9.44.0] - 2026-12-27
+
+### Added
+
+- **Automatically backfill posts you published outside OpenPost.** In Analytics, choose **Include posts made elsewhere** and select the last 30, 90 or 365 days, or **All available and new posts**. OpenPost finds posts from the connected account, skips duplicates and keeps checking for new ones. No links or reposting needed. [#634](https://github.com/getopenpost/openpost/issues/634)
+- Older posts keep their original dates. You can see the metrics the network shares now and follow changes from the first reading. To track just one post, paste its link. You can also set up backfill or add a link through MCP.
+
+## [9.43.1] - 2026-12-27
+
+### Fixed
+
+- Telegram no longer retries channel updates that arrive before you connect the channel or after you disconnect it.
+- When Zernio limits sign-in attempts, OpenPost tells you to wait before trying again.
+- If a v7 import fails after saving your data to PostgreSQL, the startup message explains how to resume safely.
+- Resolved self-hosted errors stay quiet on older releases, even when another installation reports them. The owner console still counts repeats and flags regressions.
+- On Cloud, the profile menu no longer repeats the chat or customer inbox shortcut already in the sidebar.
+
+## [9.43.0] - 2026-12-27
+
+### Fixed
+
+- A workflow now waits for Build draft with AI to finish retrying. A temporary review rejection no longer stops the workflow while the draft is still being built.
+- Clearing or disconnecting the last source account no longer switches a repost rule to all compatible accounts. Pausing a rule keeps its existing account choices.
+
+### Changed
+
+- Cloud owners can open customers, conversations, issues, and billing directly from the OpenPost section in Settings. Customer photos and filter icons help identify accounts and narrow the list.
+- GitHub issues sync in the background. OpenPost assigns priorities automatically and keeps any priority you set yourself.
+- The owner’s profile shortcut opens the customer inbox. The feedback shortcut stays aligned with its menu label.
+- Dropdowns use the same keyboard controls and styling throughout OpenPost. You can search long lists such as time zones.
+- Automatic repost rules show which accounts repost and when. The schedule starts when the original goes live. You can set a cutoff, add engagement conditions, or change the schedule for one post.
+
+## [9.42.0] - 2026-12-27
+
+### Added
+
+- The Hosted owner can reply to founder chat, track signups, publishing and messages over 14 days, follow up on trials, review grouped issues and manage Paddle coupons in Settings. Customers keep the same conversation in OpenPost.
+- The Hosted owner can review and send a personal email to one or more customers. Each person receives a separate message and can unsubscribe from check-ins.
+- Rodrigo can now check in with you after you sign up for Cloud. Select **New message from Rodrigo** to read and reply in OpenPost. [Watch the demo](https://openpo.st/changelog-clips/founder-first-message.mp4)
+
+### Changed
+
+- Founder chat opens in a side panel on desktop and a drawer on phones. The message box stays in reach while you scroll through replies or add a screenshot.
+- Self-hosted admins can manage local users without Cloud plan or Paddle controls.
+
+### Fixed
+
+- Repeated diagnostics from a restarting installation now update one Discord message. It explains what failed and what to check, with a count and the latest failure time.
+- When you can’t save a video to OpenPost Cloud, the editor explains whether you need a plan or edit access. You can keep the name and format and save on this device instead. [Watch the demo](https://openpo.st/changelog-clips/video-project-access.mp4)
+
 ## [9.41.0] - 2026-12-27
 
 ### Added

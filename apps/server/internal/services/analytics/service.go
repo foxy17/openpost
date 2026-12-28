@@ -30,6 +30,7 @@ import (
 
 const (
 	JobTypeSweep         = jobregistry.TypeAnalyticsSweep
+	JobTypeExternalSync  = jobregistry.TypeAnalyticsExternal
 	JobTypeAccountSync   = jobregistry.TypeAnalyticsAccount
 	JobTypeRenditionSync = jobregistry.TypeAnalyticsRendition
 
@@ -48,6 +49,10 @@ type FeatureGate interface {
 	IsEffectiveEnabled(ctx context.Context, accountID, feature string) (bool, error)
 }
 
+type analyticsReadiness interface {
+	DecideAccountOperation(context.Context, models.SocialAccount, providerreadiness.Operation, providerreadiness.ExecutionIntent) providerreadiness.Decision
+}
+
 type Service struct {
 	freshness          *contentfreshness.Service
 	ConnectionFeatures platform.FeatureResolver
@@ -58,7 +63,7 @@ type Service struct {
 	sources            map[string]platform.AnalyticsAdapter
 	now                func() time.Time
 	featureGate        FeatureGate
-	readiness          *providerreadiness.Service
+	readiness          analyticsReadiness
 	usage              *usage.Service
 	cursorSigningKey   []byte
 }
@@ -112,6 +117,10 @@ func (s *Service) SetFeatureGate(g FeatureGate) {
 }
 
 func (s *Service) SetProviderReadiness(readiness *providerreadiness.Service) {
+	if readiness == nil {
+		s.readiness = nil
+		return
+	}
 	s.readiness = readiness
 }
 
@@ -152,12 +161,15 @@ func (s *Service) HandleJob(ctx context.Context, jobType, payload string) error 
 	switch jobType {
 	case JobTypeSweep:
 		return s.handleSweep(ctx)
-	case JobTypeAccountSync:
+	case JobTypeAccountSync, JobTypeExternalSync:
 		var input struct {
 			AccountID string `json:"account_id"`
 		}
 		if err := json.Unmarshal([]byte(payload), &input); err != nil || strings.TrimSpace(input.AccountID) == "" {
 			return fmt.Errorf("decode analytics account job")
+		}
+		if jobType == JobTypeExternalSync {
+			return s.syncExternal(ctx, input.AccountID)
 		}
 		return s.syncAccount(ctx, input.AccountID)
 	case JobTypeRenditionSync:
@@ -218,7 +230,8 @@ func (s *Service) enqueueWorkspace(ctx context.Context, workspaceID string, forc
 		return queued, errors.Join(accountErr, err)
 	}
 	renditionJobs, renditionErr := s.enqueueRenditionJobs(ctx, renditions, accountByID, force, now)
-	return queued + renditionJobs, errors.Join(accountErr, renditionErr)
+	externalJobs, externalErr := s.enqueueExternal(ctx, workspaceID, now, force)
+	return queued + renditionJobs + externalJobs, errors.Join(accountErr, renditionErr, externalErr)
 }
 
 func (s *Service) listAnalyticsAccounts(ctx context.Context, workspaceID string) ([]models.SocialAccount, error) {
@@ -342,6 +355,9 @@ func (s *Service) enqueueRenditionJob(
 	force bool,
 	now time.Time,
 ) (bool, error) {
+	if telegramChannel(account) {
+		return false, nil // Reaction totals arrive through authenticated channel updates.
+	}
 	if !s.isAnalyticsEnabled(ctx, account.ID) {
 		return false, s.recordUnavailable(ctx, subjectRendition, rendition.ID, account, platform.AnalyticsStatusPermissionRequired, "feature_disabled", "Analytics is disabled for this account.")
 	}
@@ -489,6 +505,9 @@ func (s *Service) syncRendition(ctx context.Context, renditionID string) error {
 	if account.ID == "" {
 		return nil
 	}
+	if telegramChannel(account) {
+		return nil
+	}
 	if !s.isAnalyticsEnabled(ctx, account.ID) {
 		return s.recordUnavailable(ctx, subjectRendition, rendition.ID, account, platform.AnalyticsStatusPermissionRequired, "feature_disabled", "Analytics is disabled for this account.")
 	}
@@ -541,6 +560,8 @@ func (s *Service) syncRendition(ctx context.Context, renditionID string) error {
 		reportingStart = now.AddDate(0, 0, -1)
 	}
 	request := platform.ContentAnalyticsRequest{
+		PublishedByOpenPost:  true,
+		CapabilityState:      analyticsCapabilityState(account.CapabilityState),
 		AccountID:            account.AccountID,
 		ExternalIDs:          externalIDs,
 		ProviderReferences:   providerReferences,

@@ -25,8 +25,10 @@ import (
 // review_link_events (0102), person_notes (0104), link_site_icons (0105), rendition_first_comments and
 // former_first_comments (0111), five external post comments tables (0114),
 // analytics_account_daily_reports (0115), two founder chat tables (0116), and
-// nine operator tables plus inbox and organization views (0117-0120).
-const v8Tables = 260
+// nine operator tables plus inbox and organization views (0117-0120), three
+// email tables (0121), the GitHub sync checkpoint (0122), four external
+// analytics tables (0124) and Telegram reaction totals (0125).
+const v8Tables = 266
 
 // forkTables counts what this fork adds: ai_prices and ai_price_sync (9002).
 const forkTables = 2

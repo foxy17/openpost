@@ -29,12 +29,15 @@ func (p *PinterestAdapter) ListNativePosts(ctx context.Context, token string, in
 	if err != nil {
 		return NativePostPage{}, classifyNativePostError(err)
 	}
+	if result.Items == nil {
+		return NativePostPage{}, NewNativePostError(NativePostFailed, "empty_provider_response", 0)
+	}
 	page, err := nativePostContinuation(result.Bookmark, input.Cursor)
 	if err != nil {
 		return page, err
 	}
 	for _, pin := range result.Items {
-		if !pin.IsOwner || pin.ParentPinID != "" {
+		if !pin.IsOwner || pin.ParentPinID != "" || !pinterestProviderID.MatchString(pin.ID) {
 			continue
 		}
 		appendNativePost(&page, input, NativePostItem{ProviderPostID: pin.ID, Title: pin.Title, Text: pin.Description, PublishedAt: ProviderTime(pin.CreatedAt), ExternalURL: "https://www.pinterest.com/pin/" + url.PathEscape(pin.ID) + "/"})
