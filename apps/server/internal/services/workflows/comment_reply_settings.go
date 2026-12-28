@@ -113,7 +113,12 @@ func (s *Service) CommentReplyDefaults(ctx context.Context, actor workspaceacces
 	if err != nil {
 		return CommentReplyOverview{}, err
 	}
-	return s.replyOverview(ctx, defaults)
+	overview, err := s.replyOverview(ctx, defaults)
+	if err != nil || overview.Problem != "" {
+		return overview, err
+	}
+	overview.Problem, err = s.lastReplyFailure(ctx, defaults.WorkflowID, "")
+	return overview, err
 }
 
 func (s *Service) SaveCommentReplyDefaults(ctx context.Context, actor workspaceaccess.ActorFacts, workspaceID string, input CommentReplyDefaults) (CommentReplyOverview, error) {
@@ -179,6 +184,11 @@ func (s *Service) CommentReplyPost(ctx context.Context, actor workspaceaccess.Ac
 	settings.Enabled = repliesSince(defaults, record, publication.CreatedAt) != nil
 	if settings.Enabled && overview.Problem == "" {
 		if overview.Problem, err = s.replyPostProblem(ctx, actor, workspaceID, publicationID); err != nil {
+			return CommentReplyPost{}, err
+		}
+	}
+	if settings.Enabled && overview.Problem == "" {
+		if overview.Problem, err = s.lastReplyFailure(ctx, defaults.WorkflowID, publicationID); err != nil {
 			return CommentReplyPost{}, err
 		}
 	}
@@ -320,18 +330,19 @@ func (s *Service) replyOverview(ctx context.Context, defaults commentReplyDefaul
 		return CommentReplyOverview{}, err
 	}
 	overview.Problem = workflow.SourceError
-	if overview.Problem == "" {
-		overview.Problem, err = s.lastReplyFailure(ctx, workflow.ID)
-	}
-	return overview, err
+	return overview, nil
 }
 
-// lastReplyFailure says why the newest reply failed. These runs are not listed
-// anywhere else. A later reply that works clears it.
-func (s *Service) lastReplyFailure(ctx context.Context, workflowID string) (string, error) {
+// lastReplyFailure says why the newest finished reply failed, on one post or on
+// any. These runs are not listed anywhere else. A reply that works clears it.
+func (s *Service) lastReplyFailure(ctx context.Context, workflowID, publicationID string) (string, error) {
 	var run runRecord
-	err := s.db.NewSelect().Model(&run).Column("state", "error").Where("workflow_id = ? AND mode = ?", workflowID, ModeLive).
-		Order("created_at DESC", "id DESC").Limit(1).Scan(ctx)
+	query := s.db.NewSelect().Model(&run).Column("state", "error").
+		Where("workflow_id = ? AND mode = ? AND state IN (?)", workflowID, ModeLive, bun.List([]string{StateSucceeded, StateFailed}))
+	if publicationID != "" {
+		query = query.Where("source_json->>'rendition_id' IN (SELECT id FROM renditions WHERE publication_id = ?)", publicationID)
+	}
+	err := query.Order("updated_at DESC", "id DESC").Limit(1).Scan(ctx)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && run.State != StateFailed) {
 		return "", nil
 	}

@@ -411,6 +411,13 @@ func TestAFailedReplyShowsWhy(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, overview.Problem)
 	require.Empty(t, f.effects)
+	f.post("quiet")
+	f.save("quiet", CommentReplySettings{Enabled: true})
+	for post, failed := range map[string]bool{"train": true, "quiet": false} {
+		settings, err := f.CommentReplyPost(t.Context(), f.actor, "ws", post)
+		require.NoError(t, err)
+		require.Equal(t, failed, settings.Defaults.Problem != "", post)
+	}
 
 	f.writer.err = nil
 	f.comment("two", "train", "Door", time.Now().Add(time.Minute))
