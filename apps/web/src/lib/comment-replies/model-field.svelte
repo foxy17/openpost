@@ -1,27 +1,33 @@
-<!-- Which AI model writes the replies: the inherited one, one used lately, or any other name. -->
+<!-- Which AI model writes the replies: the inherited one, one the provider offers, or a typed name. -->
 <script lang="ts">
+	import { createQuery } from '@tanstack/svelte-query';
+	import { commentReplyModelsQueryOptions } from '@openpost/query-catalog';
 	import { Input } from '@openpost/ui/components/input';
 	import FormField from '#lib/components/form-field.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { commentReplyAPI } from '#lib/query/comment-replies.ts';
 	import Choice from '#lib/workflows/choice.svelte';
 
 	let {
 		value = $bindable(),
+		workspaceId,
 		inherited,
-		recent,
 		disabled = false
 	}: {
 		value: string;
+		workspaceId: string;
 		/** The model an empty value stands for. */
 		inherited: string;
-		recent: string[];
 		disabled?: boolean;
 	} = $props();
 
 	const OTHER = 'other:';
 	const uid = $props.id();
 	let typing = $state(false);
-	const known = $derived([...new Set([...(value && !typing ? [value] : []), ...recent])]);
+	const models = createQuery(() => commentReplyModelsQueryOptions(commentReplyAPI, workspaceId));
+	const known = $derived([
+		...new Set([...(value && !typing ? [value] : []), ...(models.data ?? [])])
+	]);
 	const options = $derived([
 		{
 			value: 'default:',
@@ -39,7 +45,11 @@
 	}
 </script>
 
-<FormField id="{uid}-model" label={m.image_ai_model()}>
+<FormField
+	id="{uid}-model"
+	label={m.image_ai_model()}
+	description={typing ? m.comment_replies_model_help() : undefined}
+>
 	{#snippet children({ id, describedBy })}
 		<Choice
 			{id}

@@ -27,3 +27,6 @@ CREATE TABLE comment_reply_posts (
     CHECK (NOT enabled OR enabled_at IS NOT NULL)
 );
 CREATE INDEX comment_reply_posts_workspace ON comment_reply_posts (workspace_id);
+
+-- A person approved this reply, so later settings no longer hold it back.
+ALTER TABLE engagement_automation_replies ADD COLUMN approved_at timestamptz;

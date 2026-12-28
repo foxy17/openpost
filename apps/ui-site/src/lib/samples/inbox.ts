@@ -274,7 +274,6 @@ const replyDefaults: Schemas['CommentReplyOverview'] = {
 	delivery: 'review',
 	model: '',
 	new_posts: false,
-	recent_models: [],
 	server_model: 'gpt-5-mini'
 };
 
@@ -359,6 +358,7 @@ export const inboxSamples: Samples = {
 	'/engagement/refresh': { post: { queued: accounts.length, status: 'queued' } },
 	'/engagement/triage': { get: { available: true, enabled: true } },
 	'/comment-replies/defaults': { get: replyDefaults },
+	'/comment-replies/models': { get: { models: ['gpt-5-mini', 'gpt-5'] } },
 	'/publications/{publication_id}/comment-replies': {
 		get: {
 			enabled: true,

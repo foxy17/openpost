@@ -19,16 +19,14 @@ import (
 )
 
 const (
-	replyDeliveryDefault    = "default"
-	replyDeliveryReview     = "review"
-	replyDeliveryAutomatic  = "automatic"
-	replyContextAdd         = "add"
-	replyContextReplace     = "replace"
-	defaultReplyDailyLimit  = 50
-	maxReplyContextBytes    = 8000
-	maxReplyRecentModels    = 10
-	commentReplyWorkflow    = "Comment replies"
-	recentReplyModelsWindow = 90 * 24 * time.Hour
+	replyDeliveryDefault   = "default"
+	replyDeliveryReview    = "review"
+	replyDeliveryAutomatic = "automatic"
+	replyContextAdd        = "add"
+	replyContextReplace    = "replace"
+	defaultReplyDailyLimit = 50
+	maxReplyContextBytes   = 8000
+	commentReplyWorkflow   = "Comment replies"
 )
 
 // CommentReplyDefaults apply to every post that does not choose for itself.
@@ -43,10 +41,9 @@ type CommentReplyDefaults struct {
 // CommentReplyOverview adds what the settings screen needs to explain them.
 type CommentReplyOverview struct {
 	CommentReplyDefaults
-	Available    bool     `json:"available" doc:"Whether this server has an AI provider for replies"`
-	ServerModel  string   `json:"server_model"`
-	RecentModels []string `json:"recent_models" nullable:"false" doc:"Models this workspace's automations used lately"`
-	Problem      string   `json:"problem,omitempty" doc:"Why new comments are not being read"`
+	Available   bool   `json:"available" doc:"Whether this server has an AI provider for replies"`
+	ServerModel string `json:"server_model"`
+	Problem     string `json:"problem,omitempty" doc:"Why new comments are not being read"`
 }
 
 // CommentReplySettings are one post's own choices.
@@ -192,7 +189,7 @@ func (s *Service) SaveCommentReplyPost(ctx context.Context, actor workspaceacces
 		return CommentReplyPost{}, err
 	}
 	if input.Enabled {
-		if err := s.checkReplyAccounts(ctx, authority, publicationID); err != nil {
+		if err := s.checkReplyPost(ctx, authority, publicationID); err != nil {
 			return CommentReplyPost{}, err
 		}
 	}
@@ -247,8 +244,8 @@ func (s *Service) validateReplyChoices(context, model string, enabled bool) erro
 	if len(context) > maxReplyContextBytes {
 		return invalid("shorten the context to 8000 bytes")
 	}
-	if _, err := parseAIStepOptions(KindAIText, map[string]any{stepOptionModel: model}); err != nil {
-		return invalid(err.Error())
+	if err := validateAIStepOptions(Step{Name: "Model", Kind: KindAIText, Inputs: map[string]Value{stepOptionModel: {Literal: model}}}); err != nil {
+		return err
 	}
 	if enabled && !s.repliesAvailable() {
 		return invalid("set up an AI provider before turning on replies")
@@ -260,18 +257,27 @@ func (s *Service) repliesAvailable() bool {
 	return s.aiEnabled && s.hasAIProvider(KindAIText)
 }
 
-// checkReplyAccounts refuses a post whose Instagram account cannot reply, so
-// the switch never shows On for something that will fail.
-func (s *Service) checkReplyAccounts(ctx context.Context, authority workspaceaccess.StoredAuthority, publicationID string) error {
+// checkReplyPost refuses a post that cannot get replies, so the switch never
+// shows On for something that will fail.
+func (s *Service) checkReplyPost(ctx context.Context, authority workspaceaccess.StoredAuthority, publicationID string) error {
+	if _, err := loadReplyPublication(ctx, s.db, authority.WorkspaceID, publicationID); err != nil {
+		return err
+	}
+	accounts := []string{}
+	if err := s.db.NewSelect().Model((*models.Rendition)(nil)).ColumnExpr("DISTINCT social_account_id").
+		Where("publication_id = ? AND platform = 'instagram'", publicationID).Scan(ctx, &accounts); err != nil {
+		return err
+	}
+	if len(accounts) == 0 {
+		return invalid("add an Instagram account to this post before turning on replies")
+	}
+	return s.checkReplyAccounts(ctx, authority, accounts)
+}
+
+func (s *Service) checkReplyAccounts(ctx context.Context, authority workspaceaccess.StoredAuthority, accounts []string) error {
 	validator, ok := s.actions.(CommentSourceValidator)
 	if !ok {
 		return nil
-	}
-	accounts := []string{}
-	if err := s.db.NewSelect().Model((*models.Rendition)(nil)).ColumnExpr("DISTINCT rendition.social_account_id").
-		Join("JOIN publications AS p ON p.id = rendition.publication_id").
-		Where("p.id = ? AND p.workspace_id = ? AND rendition.platform = 'instagram'", publicationID, authority.WorkspaceID).Scan(ctx, &accounts); err != nil {
-		return err
 	}
 	if err := validator.ValidateCommentSource(ctx, authority, Source{Kind: "comment_received", AccountIDs: accounts}, nil); err != nil {
 		return invalid(err.Error())
@@ -282,17 +288,12 @@ func (s *Service) checkReplyAccounts(ctx context.Context, authority workspaceacc
 func (s *Service) replyOverview(ctx context.Context, defaults commentReplyDefaultsRecord) (CommentReplyOverview, error) {
 	overview := CommentReplyOverview{
 		CommentReplyDefaults: CommentReplyDefaults{Context: defaults.Context, Model: defaults.Model, Delivery: defaults.Delivery, DailyLimit: defaults.DailyLimit, NewPosts: defaults.NewPostsSince != nil},
-		Available:            s.repliesAvailable(), ServerModel: s.model, RecentModels: []string{},
-	}
-	if err := s.db.NewSelect().Model((*usageRecord)(nil)).Column("model").
-		Where("workspace_id = ? AND kind = ? AND state = ? AND model <> '' AND created_at >= ?", defaults.WorkspaceID, KindAIText, StateSucceeded, time.Now().UTC().Add(-recentReplyModelsWindow)).
-		Group("model").OrderExpr("MAX(created_at) DESC").Limit(maxReplyRecentModels).Scan(ctx, &overview.RecentModels); err != nil {
-		return CommentReplyOverview{}, err
+		Available:            s.repliesAvailable(), ServerModel: s.model,
 	}
 	if defaults.WorkflowID == "" {
 		return overview, nil
 	}
-	workflow, err := s.loadWorkflow(ctx, defaults.WorkspaceID, defaults.WorkflowID)
+	workflow, err := loadReplyWorkflow(ctx, s.db, defaults)
 	if err != nil {
 		return CommentReplyOverview{}, err
 	}
@@ -356,6 +357,12 @@ func loadReplyDefaults(ctx context.Context, db bun.IDB, workspaceID string) (com
 	return record, err
 }
 
+func loadReplyWorkflow(ctx context.Context, db bun.IDB, defaults commentReplyDefaultsRecord) (workflowRecord, error) {
+	var record workflowRecord
+	err := db.NewSelect().Model(&record).Where("id = ? AND workspace_id = ?", defaults.WorkflowID, defaults.WorkspaceID).Scan(ctx)
+	return record, err
+}
+
 func loadReplyPost(ctx context.Context, db bun.IDB, publicationID string) (*commentReplyPostRecord, error) {
 	var record commentReplyPostRecord
 	err := db.NewSelect().Model(&record).Where("publication_id = ?", publicationID).Scan(ctx)
@@ -392,6 +399,6 @@ func (s *Service) replyWorkflowForTry(ctx context.Context, authority workspaceac
 	if err != nil {
 		return workflowRecord{}, defaults, err
 	}
-	workflow, err := s.loadWorkflow(ctx, authority.WorkspaceID, defaults.WorkflowID)
+	workflow, err := loadReplyWorkflow(ctx, s.db, defaults)
 	return workflow, defaults, err
 }

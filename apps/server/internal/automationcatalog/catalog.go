@@ -184,6 +184,7 @@ var operations = []Operation{
 	withSelectors(read("get-repost-automation", ExposureAlpha), workspaceSelector()),
 	readDisabled("list-workflows"),
 	readDisabled("get-comment-reply-defaults"),
+	readDisabled("list-comment-reply-models"),
 	readDisabled("get-post-comment-replies"),
 	writeDisabled("save-comment-reply-defaults", EffectExternalAction),
 	writeDisabled("save-post-comment-replies", EffectExternalAction),

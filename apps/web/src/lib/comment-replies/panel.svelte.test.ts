@@ -17,8 +17,7 @@ const defaults = {
 	daily_limit: 50,
 	new_posts: false,
 	available: true,
-	server_model: 'house-model',
-	recent_models: ['quick-model']
+	server_model: 'house-model'
 };
 const settings = {
 	enabled: false,
@@ -34,9 +33,11 @@ beforeEach(() => {
 	written = 'It was the conductor.';
 	// SAFETY: These are the answers of the endpoints the panel uses.
 	get.mockImplementation((async (path: string) => ({
-		data: path.startsWith('/workflow-runs')
-			? { id: 'run', state: 'succeeded', revision: 1, steps: [{ output: { text: written } }] }
-			: settings,
+		data: path.endsWith('/models')
+			? { models: ['quick-model'] }
+			: path.startsWith('/workflow-runs')
+				? { id: 'run', state: 'succeeded', revision: 1, steps: [{ output: { text: written } }] }
+				: settings,
 		response: new Response()
 	})) as never);
 	// SAFETY: As above.
@@ -65,7 +66,7 @@ it('saves what one post does differently', async () => {
 	await page.getByRole('radio', { name: 'Instead of the default context' }).click();
 	await page.getByLabelText('Model', { exact: true }).click();
 	await page.getByRole('option', { name: 'quick-model' }).click();
-	await page.getByRole('button', { name: 'Save changes' }).click();
+	await page.getByRole('button', { name: 'Turn on automatic replies' }).click();
 	await vi.waitFor(() => expect(put).toHaveBeenCalledOnce());
 	expect(put.mock.calls[0]?.[1]).toHaveProperty('body', {
 		enabled: true,
@@ -102,6 +103,8 @@ it('tries a comment with unsaved settings', async () => {
 		}
 	});
 	expect(put).not.toHaveBeenCalled();
+	await page.getByRole('textbox', { name: 'Notes for this post' }).fill('Another fact.');
+	await expect.element(page.getByText('It was the conductor.')).not.toBeInTheDocument();
 });
 
 it('says when a comment would be left for a person', async () => {

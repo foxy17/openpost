@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/openpost/backend/internal/models"
+	"github.com/openpost/backend/internal/services/commentreplies"
 	"github.com/uptrace/bun"
 )
 
@@ -24,7 +25,7 @@ func (s *Service) commentItems(ctx context.Context, workspaceID string, source S
 		Where("NOT EXISTS (SELECT 1 FROM engagement_item_backfills b WHERE b.engagement_item_id = engagement_item.id)").
 		Limit(maxSourceItems)
 	if source.PostScope == scopeReplySettings {
-		query = whereRepliesOn(query)
+		query = commentreplies.WhereOn(query)
 	} else {
 		query = query.Where("social_account_id IN (?)", bun.List(source.AccountIDs))
 	}
@@ -121,7 +122,7 @@ func commentWorkflowWins(ctx context.Context, db bun.IDB, current workflowRecord
 		return true, nil
 	}
 	var candidates []workflowRecord
-	if err := db.NewSelect().Model(&candidates).Where("workspace_id = ? AND enabled = ?", current.WorkspaceID, true).Order("created_at ASC", "id ASC").Limit(maxWorkflows).Scan(ctx); err != nil {
+	if err := db.NewSelect().Model(&candidates).Where("workspace_id = ? AND enabled = ?", current.WorkspaceID, true).Where(notReplySettings).Order("created_at ASC", "id ASC").Limit(maxWorkflows).Scan(ctx); err != nil {
 		return false, err
 	}
 	winner := ""
@@ -151,6 +152,9 @@ func commentWorkflowWins(ctx context.Context, db bun.IDB, current workflowRecord
 			winner = candidate.ID
 			priority = p
 		}
+	}
+	if winner == "" {
+		return replySettingsAnswer(ctx, db, current, item)
 	}
 	return winner == current.ID, nil
 }
@@ -192,7 +196,7 @@ func commentCandidateMatches(ctx context.Context, db bun.IDB, candidate workflow
 }
 
 func commentCandidateMatchesEligible(ctx context.Context, db bun.IDB, candidate workflowRecord, source Source, item models.EngagementItem) (bool, error) {
-	if source.Kind != "comment_received" || (source.PostScope != scopeReplySettings && !slices.Contains(source.AccountIDs, item.SocialAccountID)) || candidate.SourceStartedAt == nil || item.RemoteCreatedAt.IsZero() || item.RemoteCreatedAt.Before(*candidate.SourceStartedAt) || item.CreatedAt.Before(*candidate.SourceStartedAt) {
+	if source.Kind != "comment_received" || !slices.Contains(source.AccountIDs, item.SocialAccountID) || candidate.SourceStartedAt == nil || item.RemoteCreatedAt.IsZero() || item.RemoteCreatedAt.Before(*candidate.SourceStartedAt) || item.CreatedAt.Before(*candidate.SourceStartedAt) {
 		return false, nil
 	}
 	if source.TopLevelOnly && item.ParentRemoteID != "" {
@@ -206,9 +210,6 @@ func commentCandidateMatchesEligible(ctx context.Context, db bun.IDB, candidate 
 }
 
 func commentPostMatches(ctx context.Context, db bun.IDB, source Source, item models.EngagementItem) (bool, error) {
-	if source.PostScope == scopeReplySettings {
-		return commentHasRepliesOn(ctx, db, item)
-	}
 	if len(source.RenditionIDs) == 0 && len(source.PostIDs) == 0 {
 		return true, nil
 	}

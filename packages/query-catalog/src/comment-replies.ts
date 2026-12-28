@@ -7,6 +7,7 @@ export type CommentReplyOverview = components["schemas"]["CommentReplyOverview"]
 export type CommentReplyPost = components["schemas"]["CommentReplyPost"];
 
 export interface CommentReplyQueryAPI {
+  getModels(workspaceId: string, signal: AbortSignal): Promise<string[]>;
   getDefaults(workspaceId: string, signal: AbortSignal): Promise<CommentReplyOverview>;
   getPost(
     workspaceId: string,
@@ -20,6 +21,7 @@ export const commentReplyQueryKeys = {
   root: (workspaceId: string) => openPostWorkspaceKey(workspaceId, "comment-replies"),
   defaults: (workspaceId: string) =>
     [...commentReplyQueryKeys.root(workspaceId), "defaults"] as const,
+  models: (workspaceId: string) => openPostWorkspaceKey(workspaceId, "comment-reply-models"),
   post: (workspaceId: string, publicationId: string) =>
     [...commentReplyQueryKeys.root(workspaceId), "post", publicationId] as const,
 };
@@ -32,6 +34,17 @@ export function commentReplyDefaultsQueryOptions(api: CommentReplyQueryAPI, work
     enabled: Boolean(workspaceId),
     queryFn: ({ signal }: QueryFunctionContext<typeof queryKey>) =>
       api.getDefaults(workspaceId, signal),
+  };
+}
+
+export function commentReplyModelsQueryOptions(api: CommentReplyQueryAPI, workspaceId: string) {
+  const queryKey = commentReplyQueryKeys.models(workspaceId);
+  return {
+    ...openPostQueryPolicy(queryStaleTime),
+    queryKey,
+    enabled: Boolean(workspaceId),
+    queryFn: ({ signal }: QueryFunctionContext<typeof queryKey>) =>
+      api.getModels(workspaceId, signal),
   };
 }
 

@@ -109,10 +109,13 @@
 						}
 					]}
 				/>
+				{#if draft.delivery !== query.data.delivery}
+					<InlineNotice tone="info" message={m.comment_replies_delivery_affects()} />
+				{/if}
 				<div class="grid gap-5 sm:grid-cols-2">
 					<ModelField
+						{workspaceId}
 						inherited={query.data.server_model}
-						recent={query.data.recent_models}
 						disabled={saving}
 						bind:value={() => draft.model, (value) => (edits.model = value)}
 					/>

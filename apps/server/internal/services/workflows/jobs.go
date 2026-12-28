@@ -152,13 +152,15 @@ func (s *Service) poll(ctx context.Context, id string) error {
 	if def.Source.Kind == "manual" {
 		return s.pollError(ctx, record, leaseUntil, nil)
 	}
-	if def, err = s.withReplyLimit(ctx, record, def); err != nil {
-		return err
-	}
 	items, nextPage, err := s.readPolledSource(ctx, record, def.Source)
 
 	if err != nil {
 		return s.pollError(ctx, record, leaseUntil, err)
+	}
+	if def.Source.PostScope == scopeReplySettings {
+		if items, err = s.readyReplyItems(ctx, authority, items); err != nil {
+			return s.pollError(ctx, record, leaseUntil, err)
+		}
 	}
 	err = s.commitSourcePoll(ctx, record, def, authority, leaseUntil, items, nextPage)
 	if errors.Is(err, ErrInvalid) {
@@ -206,6 +208,10 @@ func (s *Service) commitSourcePoll(ctx context.Context, record workflowRecord, d
 		if err != nil {
 			return err
 		}
+		if def, err = withReplyLimit(ctx, tx, record, def); err != nil {
+			return err
+		}
+		runs := sourceRuns{workspaceID: record.WorkspaceID, definition: def}
 		// The workspace lock serializes admission, so count today's runs once.
 		remaining := int64(len(items))
 		if def.Source.Kind == "comment_received" {
@@ -233,7 +239,7 @@ func (s *Service) commitSourcePoll(ctx context.Context, record workflowRecord, d
 				continue
 			}
 
-			runDefinition, source, err := sourceRun(ctx, tx, record.WorkspaceID, def, item)
+			runDefinition, source, err := runs.build(ctx, tx, item)
 			if err != nil {
 				return err
 			}

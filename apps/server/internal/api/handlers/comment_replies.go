@@ -19,6 +19,7 @@ type CommentReplyDefaultsSaveInput struct {
 type CommentReplyDefaultsOutput struct {
 	Body workflows.CommentReplyOverview
 }
+type CommentReplyModelsOutput struct{ Body workflows.CommentReplyModels }
 type CommentReplyPostInput struct {
 	WorkspaceID   string `query:"workspace_id" required:"true"`
 	PublicationID string `path:"publication_id"`
@@ -42,6 +43,10 @@ func (h *WorkflowHandler) registerCommentReplyRoutes(api huma.API, operation fun
 	huma.Register(api, operation("save-comment-reply-defaults", http.MethodPut, defaultsPath, "Set how AI comment replies work unless a post chooses otherwise"), func(ctx context.Context, in *CommentReplyDefaultsSaveInput) (*CommentReplyDefaultsOutput, error) {
 		item, err := h.service.SaveCommentReplyDefaults(ctx, workspaceActor(ctx, middleware.GetUserID(ctx)), in.WorkspaceID, in.Body)
 		return &CommentReplyDefaultsOutput{Body: item}, workflowHTTPError(err)
+	})
+	huma.Register(api, operation("list-comment-reply-models", http.MethodGet, "/comment-replies/models", "List AI models that can write comment replies"), func(ctx context.Context, in *CommentReplyDefaultsInput) (*CommentReplyModelsOutput, error) {
+		item, err := h.service.CommentReplyModels(ctx, workspaceActor(ctx, middleware.GetUserID(ctx)), in.WorkspaceID)
+		return &CommentReplyModelsOutput{Body: item}, workflowHTTPError(err)
 	})
 	huma.Register(api, operation("get-post-comment-replies", http.MethodGet, postPath, "Get a post's AI comment reply settings"), func(ctx context.Context, in *CommentReplyPostInput) (*CommentReplyPostOutput, error) {
 		item, err := h.service.CommentReplyPost(ctx, workspaceActor(ctx, middleware.GetUserID(ctx)), in.WorkspaceID, in.PublicationID)

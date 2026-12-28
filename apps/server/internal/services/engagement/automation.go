@@ -11,6 +11,7 @@ import (
 	"github.com/openpost/backend/internal/idempotency"
 	"github.com/openpost/backend/internal/models"
 	"github.com/openpost/backend/internal/platform"
+	"github.com/openpost/backend/internal/services/commentreplies"
 	"github.com/openpost/backend/internal/services/organizationguard"
 	"github.com/openpost/backend/internal/services/workspaceaccess"
 	"github.com/uptrace/bun"
@@ -33,6 +34,7 @@ type AutomationReply struct {
 	JobID         string    `json:"job_id,omitempty"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
+	ApprovedAt    time.Time `bun:",nullzero" json:"-"`
 }
 type AutomationReplyRequest struct {
 	Authority                                                  workspaceaccess.StoredAuthority
@@ -276,6 +278,9 @@ func (s *Service) checkAutomationWrite(ctx context.Context, db bun.IDB, item mod
 	if automationWriteStopped(item, reply, state) {
 		return errors.New("automatic reply stopped before sending")
 	}
+	if err := checkReplySettings(ctx, db, reply); err != nil {
+		return err
+	}
 
 	optedOut, err := automationOptedOut(ctx, db, item)
 	if err != nil {
@@ -404,6 +409,7 @@ func (s *Service) advanceClaimedAutomationReply(ctx context.Context, tx bun.Tx, 
 	if reply.State == "awaiting_review" && in.Approve {
 		reply.Body = strings.TrimSpace(in.Body)
 		reply.State = "ready"
+		reply.ApprovedAt = s.now()
 	}
 	if reply.State == "ready" && !in.Approve {
 		id, err := s.queueAutomationJob(ctx, tx, item, *reply)
@@ -470,14 +476,18 @@ func findClaimedAutomationReply(ctx context.Context, tx bun.Tx, item models.Enga
 
 func initialAutomationReplyState(ctx context.Context, tx bun.Tx, item models.EngagementItem, in AutomationReplyRequest, owner AutomationReply) (string, error) {
 	state := "ready"
-	if in.Delivery == "review" {
+	mode, err := commentreplies.Mode(ctx, tx, in.WorkflowID, item.ID)
+	if err != nil {
+		return "", err
+	}
+	if in.Delivery == "review" || mode == commentreplies.Review {
 		state = "awaiting_review"
 	}
 	if in.Delivery == "handoff" {
 		state = "needs_attention"
 	}
 	privateAccepted := owner.RunID == in.RunID && owner.Channel == "private" && owner.State == "sent"
-	if item.IsOurs || !item.DeletedAt.IsZero() || !item.AutomationStoppedAt.IsZero() || (!item.RepliedAt.IsZero() && !privateAccepted) {
+	if mode == commentreplies.Off || item.IsOurs || !item.DeletedAt.IsZero() || !item.AutomationStoppedAt.IsZero() || (!item.RepliedAt.IsZero() && !privateAccepted) {
 		state = "skipped"
 	}
 	optedOut, err := automationOptedOut(ctx, tx, item)

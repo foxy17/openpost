@@ -6,11 +6,16 @@
 	import SectionHeading from '#lib/components/section-heading.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { commentReplyAPI } from '#lib/query/comment-replies.ts';
-	import Panel from './panel.svelte';
+	import { OnDemand } from '#lib/on-demand.svelte.ts';
 
 	let { workspaceId, publicationId }: { workspaceId: string; publicationId: string } = $props();
 
 	let open = $state(false);
+	const panel = new OnDemand(
+		() => import('./panel.svelte'),
+		() => open,
+		() => (open = false)
+	);
 	const query = createQuery(() =>
 		commentReplyPostQueryOptions(commentReplyAPI, workspaceId, publicationId)
 	);
@@ -18,6 +23,8 @@
 		const settings = query.data;
 		if (!settings) return query.isError ? m.comment_replies_load_failed() : m.common_loading();
 		if (!settings.enabled) return m.comment_replies_status_off();
+		if (!settings.defaults.available) return m.comment_replies_unavailable();
+		if (settings.defaults.problem) return settings.defaults.problem;
 		const delivery =
 			settings.delivery === 'default' ? settings.defaults.delivery : settings.delivery;
 		return delivery === 'automatic'
@@ -37,4 +44,6 @@
 		>
 	</div>
 </section>
-<Panel bind:open {workspaceId} {publicationId} />
+{#if panel.component}
+	<panel.component bind:open {workspaceId} {publicationId} />
+{/if}

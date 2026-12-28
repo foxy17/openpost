@@ -7,7 +7,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { ProtectedIcon, ThemeIcon } from '@openpost/ui/themes/icons/index';
 	import ComposerRepostControl from '../composer-repost-control.svelte';
-	import CommentRepliesPanel from '#lib/comment-replies/panel.svelte';
+	import { OnDemand } from '#lib/on-demand.svelte.ts';
+	import { workspaceCtx } from '#lib/stores/workspace.svelte.ts';
 	import { showToast } from '#lib/toast.ts';
 	import { toUserMessage } from '#lib/errors.ts';
 	import type { Publication } from './composer-host';
@@ -53,12 +54,20 @@
 	let repliesFor = $state('');
 	let repliesOpen = $state(false);
 	let openingReplies = $state(false);
+	const repliesPanel = new OnDemand(
+		() => import('#lib/comment-replies/panel.svelte'),
+		() => repliesOpen,
+		() => (repliesOpen = false)
+	);
+	const canSetReplies = $derived(
+		sourcePlatforms.includes('instagram') && workspaceCtx.currentWorkspace?.role === 'admin'
+	);
 
-	/** Reply settings belong to a saved post, so a new draft is saved first. */
+	/** Reply settings check the saved accounts of a post, so the draft is saved first. */
 	async function openReplies() {
 		openingReplies = true;
 		try {
-			repliesFor = publicationId || (await prepareReview()).id;
+			repliesFor = (await prepareReview()).id;
 			open = false;
 			await tick();
 			repliesOpen = true;
@@ -103,7 +112,7 @@
 				disabled={!workspaceId || busy}
 				onChange={onRepostChange}
 			/>
-			{#if sourcePlatforms.includes('instagram')}
+			{#if canSetReplies}
 				<Button
 					type="button"
 					variant="ghost"
@@ -154,6 +163,6 @@
 	</Panel.Content>
 </Panel.Root>
 
-{#if repliesFor}
-	<CommentRepliesPanel bind:open={repliesOpen} {workspaceId} publicationId={repliesFor} />
+{#if repliesPanel.component}
+	<repliesPanel.component bind:open={repliesOpen} {workspaceId} publicationId={repliesFor} />
 {/if}

@@ -118,7 +118,7 @@ func (s *Service) listRuns(ctx context.Context, actor workspaceaccess.ActorFacts
 		return nil, err
 	}
 	var records []runRecord
-	query = query.Model(&records).Where("workspace_id = ?", workspaceID).Order("created_at DESC").Limit(50)
+	query = query.Model(&records).Where("workspace_id = ?", workspaceID).Where(notReplySettingsRun).Order("created_at DESC").Limit(50)
 	if workflowID != "" {
 		query = query.Where("workflow_id = ?", workflowID)
 	}

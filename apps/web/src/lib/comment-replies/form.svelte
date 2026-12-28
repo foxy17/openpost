@@ -42,6 +42,15 @@
 	let error = $state('');
 	const defaults = $derived(saved.defaults);
 	const unavailable = $derived(!defaults.available);
+	const sendsAlone = (enabled: boolean, delivery: string) =>
+		enabled && (delivery === 'default' ? defaults.delivery : delivery) === 'automatic';
+	/** Saving would start replies that nobody checks. */
+	const startsAutomatic = $derived(
+		sendsAlone(settings.enabled, settings.delivery) && !sendsAlone(saved.enabled, saved.delivery)
+	);
+	const saveLabel = $derived(
+		startsAutomatic ? m.comment_replies_start_automatic() : m.common_save_changes()
+	);
 
 	async function save() {
 		saving = true;
@@ -85,11 +94,11 @@
 			options={[
 				{
 					value: 'default',
-					label: m.common_workspace_default(),
+					label: m.comment_replies_follow(),
 					description:
 						defaults.delivery === 'automatic'
-							? m.workflows_comment_automatic()
-							: m.comment_replies_review()
+							? m.comment_replies_follow_automatic()
+							: m.comment_replies_follow_review()
 				},
 				{
 					value: 'review',
@@ -131,24 +140,19 @@
 					{ value: 'replace', label: m.comment_replies_notes_replace() }
 				]}
 			/>
-			{#if settings.context_mode === 'add'}
-				<Disclosure summary={m.comment_replies_default_context()}>
-					<p class="text-sm whitespace-pre-wrap text-muted-foreground" dir="auto">
-						{defaults.context || m.comment_replies_default_context_empty()}
-					</p>
-					<Button
-						href="/settings?tab=workspace#comment-replies"
-						variant="link"
-						size="sm"
-						class="px-0">{m.comment_replies_edit_defaults()}</Button
-					>
-				</Disclosure>
-			{/if}
+			<Disclosure summary={m.comment_replies_default_context()}>
+				<p class="text-sm whitespace-pre-wrap text-muted-foreground" dir="auto">
+					{defaults.context || m.comment_replies_default_context_empty()}
+				</p>
+				<Button href="/settings?tab=workspace#comment-replies" variant="link" size="sm" class="px-0"
+					>{m.comment_replies_edit_defaults()}</Button
+				>
+			</Disclosure>
 		</div>
 		<ModelField
 			bind:value={settings.model}
+			{workspaceId}
 			inherited={defaults.model || defaults.server_model}
-			recent={defaults.recent_models}
 			disabled={saving}
 		/>
 		<Trial {workspaceId} {publicationId} {settings} disabled={saving || unavailable} />
@@ -162,8 +166,6 @@
 				>
 			{/snippet}
 		</Panel.Close>
-		<Button type="submit" disabled={saving}
-			>{saving ? m.common_saving() : m.common_save_changes()}</Button
-		>
+		<Button type="submit" disabled={saving}>{saving ? m.common_saving() : saveLabel}</Button>
 	</Panel.Footer>
 </form>

@@ -28,21 +28,34 @@
 	let runId = $state('');
 	let starting = $state(false);
 	let failure = $state('');
+	/** What the shown reply was written for. Any edit since then retires it. */
+	let asked = $state('');
 
 	const run = createQuery(() => ({
 		...workflowRunQueryOptions(workflowQueryAPI, workspaceId, runId),
 		refetchInterval: ({ state }: { state: { data?: { state: string } } }) =>
 			['queued', 'running'].includes(state.data?.state ?? 'queued') ? 1000 : false
 	}));
+	const question = $derived(
+		JSON.stringify([comment.trim(), settings.context, settings.context_mode, settings.model])
+	);
+	const current = $derived(asked === question);
 	const writing = $derived(
 		starting ||
-			Boolean(runId && !run.isError && ['queued', 'running'].includes(run.data?.state ?? 'queued'))
+			Boolean(
+				current &&
+				runId &&
+				!run.isError &&
+				['queued', 'running'].includes(run.data?.state ?? 'queued')
+			)
 	);
 	const reply = $derived(
-		run.data?.state === 'succeeded' ? String(run.data.steps?.[0]?.output?.text ?? '').trim() : ''
+		current && run.data?.state === 'succeeded'
+			? String(run.data.steps?.[0]?.output?.text ?? '').trim()
+			: ''
 	);
 	const problem = $derived(
-		failure || run.data?.error || (run.isError ? m.comment_replies_try_failed() : '')
+		current ? failure || run.data?.error || (run.isError ? m.comment_replies_try_failed() : '') : ''
 	);
 
 	async function start() {
@@ -50,6 +63,7 @@
 		starting = true;
 		failure = '';
 		runId = '';
+		asked = question;
 		try {
 			runId = await tryCommentReply(workspaceId, publicationId, comment.trim(), settings);
 		} catch (cause) {
@@ -93,7 +107,7 @@
 		{/snippet}
 	</FormField>
 	<div role="status">
-		{#if reply.includes('NEEDS_HUMAN')}
+		{#if reply.toUpperCase().includes('NEEDS_HUMAN')}
 			<InlineNotice tone="info" message={m.comment_replies_try_handoff()} />
 		{:else if reply}
 			<blockquote class="border-s-2 ps-3 text-sm whitespace-pre-wrap" dir="auto">

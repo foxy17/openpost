@@ -12,6 +12,18 @@ export type CommentReplyDefaults = components['schemas']['CommentReplyDefaults']
 export type CommentReplySettings = components['schemas']['CommentReplySettings'];
 
 export const commentReplyAPI: CommentReplyQueryAPI = {
+	async getModels(workspaceId, signal) {
+		const { data } = await queryGET({
+			signal,
+			fallback: m.comment_replies_load_failed(),
+			request: (requestSignal) =>
+				client.GET('/comment-replies/models', {
+					params: { query: { workspace_id: workspaceId } },
+					signal: requestSignal
+				})
+		});
+		return data.models;
+	},
 	async getDefaults(workspaceId, signal) {
 		const { data } = await queryGET({
 			signal,

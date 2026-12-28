@@ -2,6 +2,8 @@ package workflows
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +16,15 @@ import (
 
 type replyWriter struct {
 	text     string
+	models   []string
 	requests []ai.GenerateRequest
+}
+
+func (w *replyWriter) ListModels(context.Context) ([]string, error) {
+	if w.models == nil {
+		return nil, errors.New("no list")
+	}
+	return slices.Clone(w.models), nil
 }
 
 func (w *replyWriter) Generate(_ context.Context, request ai.GenerateRequest) (ai.GenerateResult, error) {
@@ -84,9 +94,12 @@ func (f *replyFixture) answer() []Run {
 	defaults, err := loadReplyDefaults(f.t.Context(), f.db, "ws")
 	require.NoError(f.t, err)
 	require.NoError(f.t, f.poll(f.t.Context(), defaults.WorkflowID))
-	runs, err := f.Runs(f.t.Context(), f.actor, "ws", defaults.WorkflowID)
-	require.NoError(f.t, err)
-	for i, run := range runs {
+	ids := []string{}
+	require.NoError(f.t, f.db.NewSelect().Model((*runRecord)(nil)).Column("id").Where("workflow_id = ?", defaults.WorkflowID).Scan(f.t.Context(), &ids))
+	runs := make([]Run, len(ids))
+	for i, id := range ids {
+		run, err := f.GetRun(f.t.Context(), f.actor, "ws", id)
+		require.NoError(f.t, err)
 		for run.State == StateQueued {
 			runJob(f.t, f.Service, run.ID)
 			run, err = f.GetRun(f.t.Context(), f.actor, "ws", run.ID)
@@ -115,11 +128,13 @@ func TestCommentRepliesKnowThePostAndItsOwnSettings(t *testing.T) {
 	require.Len(t, f.writer.requests, 1)
 	request := f.writer.requests[0]
 	require.Equal(t, "post-model", request.Model)
-	for _, expected := range []string{"Be playful.", "Both endings are up.", "Twelve tickets", "Roof or door? {{source.title}}", "A for the roof", "Roof / Door"} {
-		require.Contains(t, request.SystemPrompt, expected)
+	for _, guidance := range []string{"Be playful.", "Both endings are up."} {
+		require.Contains(t, request.SystemPrompt, guidance)
 	}
-	require.NotContains(t, request.SystemPrompt, "Roof!", "a stranger's words stay out of the instructions")
-	require.Contains(t, request.UserPrompt, "Roof! {{source.id}}")
+	for _, content := range []string{"Twelve tickets", "Roof or door? {{source.title}}", "A for the roof", "Roof / Door", "Roof! {{source.id}}"} {
+		require.Contains(t, request.UserPrompt, content)
+		require.NotContains(t, request.SystemPrompt, content, "a post and a comment are never instructions")
+	}
 
 	require.Len(t, f.effects, 1)
 	require.Equal(t, KindCommentReply, f.effects[0].Kind)
@@ -210,7 +225,7 @@ func TestAKeywordCampaignAnswersBeforeTheReplySettings(t *testing.T) {
 	f.post("train")
 	f.save("train", CommentReplySettings{Enabled: true})
 	steps := []Step{{ID: "send", Kind: KindCommentReply, Name: "Send", Inputs: map[string]Value{"engagement_id": {Reference: "source.engagement_id"}, "text": literal("Here"), "delivery": literal("review")}}}
-	campaign, err := f.Save(t.Context(), f.actor, "ws", "", SaveRequest{Name: "Keyword", Definition: Definition{Schema: SchemaVersion, Source: Source{Kind: "comment_received", AccountIDs: []string{"ig"}, Keywords: []string{"roof"}, DailyLimit: 5}, Steps: steps}})
+	campaign, err := f.Save(t.Context(), f.actor, "ws", "", SaveRequest{Name: "Keyword", Definition: Definition{Schema: SchemaVersion, Source: Source{Kind: "comment_received", AccountIDs: []string{"ig"}, Keywords: []string{"roof"}, Priority: 100, DailyLimit: 5}, Steps: steps}})
 	require.NoError(t, err)
 	_, err = f.Publish(t.Context(), f.actor, "ws", campaign.ID, campaign.Revision)
 	require.NoError(t, err)
@@ -223,6 +238,70 @@ func TestAKeywordCampaignAnswersBeforeTheReplySettings(t *testing.T) {
 	listed, err := f.List(t.Context(), f.actor, "ws")
 	require.NoError(t, err)
 	require.Len(t, listed, 1, "the shared automation is not something to edit")
+}
+
+func TestTheSharedAutomationIsNotAWorkflowToEdit(t *testing.T) {
+	t.Parallel()
+	f := newReplyFixture(t)
+	f.post("train")
+	f.save("train", CommentReplySettings{Enabled: true})
+	f.comment("one", "train", "Roof", time.Now().Add(time.Minute))
+	run := f.answer()[0]
+	id := run.WorkflowID
+
+	runs, err := f.Runs(t.Context(), f.actor, "ws", "")
+	require.NoError(t, err)
+	require.Empty(t, runs)
+	summaries, err := f.RunSummaries(t.Context(), f.actor, "ws", id)
+	require.NoError(t, err)
+	require.Empty(t, summaries)
+
+	_, err = f.Get(t.Context(), f.actor, "ws", id)
+	require.ErrorIs(t, err, ErrNotFound)
+	_, err = f.Save(t.Context(), f.actor, "ws", id, SaveRequest{Name: "Mine", ExpectedRevision: 1, Definition: Definition{Schema: SchemaVersion, Source: Source{Kind: "manual"}, Steps: []Step{{ID: "a", Kind: KindCommentHandoff, Name: "A"}}}})
+	require.Error(t, err)
+	_, err = f.Pause(t.Context(), f.actor, "ws", id, 1)
+	require.Error(t, err)
+	require.Error(t, f.Delete(t.Context(), f.actor, "ws", id))
+	record, err := loadReplyDefaults(t.Context(), f.db, "ws")
+	require.NoError(t, err)
+	workflow, err := loadReplyWorkflow(t.Context(), f.db, record)
+	require.NoError(t, err)
+	require.True(t, workflow.Enabled)
+	require.Equal(t, commentReplyWorkflow, workflow.Name)
+}
+
+func TestAnOutageKeepsCommentsForLater(t *testing.T) {
+	t.Parallel()
+	f := newReplyFixture(t)
+	f.post("train")
+	f.save("train", CommentReplySettings{Enabled: true})
+	f.comment("one", "train", "Roof", time.Now().Add(time.Minute))
+	f.SetAILimits(false, 0)
+	require.Empty(t, f.answer())
+	overview, err := f.CommentReplyDefaults(t.Context(), f.actor, "ws")
+	require.NoError(t, err)
+	require.Contains(t, overview.Problem, "AI provider")
+	f.SetAILimits(true, 0)
+	require.Len(t, f.answer(), 1)
+}
+
+func TestReplyModelsPutTheOnesInUseFirst(t *testing.T) {
+	t.Parallel()
+	f := newReplyFixture(t)
+	f.post("train")
+	f.save("train", CommentReplySettings{Enabled: true, Model: "used"})
+	f.comment("one", "train", "Roof", time.Now().Add(time.Minute))
+	f.answer()
+	models := func() []string {
+		result, err := f.CommentReplyModels(t.Context(), f.actor, "ws")
+		require.NoError(t, err)
+		return result.Models
+	}
+	f.writer.models = []string{"used", "b", "a"}
+	require.Equal(t, []string{"used", "a", "b"}, models())
+	f.writer.models = nil
+	require.Equal(t, []string{"used"}, models(), "a provider without a list leaves the used ones")
 }
 
 func TestTryingAReplySendsNothing(t *testing.T) {
@@ -253,6 +332,7 @@ func TestCommentReplySettingsRefuseWhatCannotWork(t *testing.T) {
 		"delivery": func(s *CommentReplySettings) { s.Delivery = "handoff" },
 		"mode":     func(s *CommentReplySettings) { s.ContextMode = "" },
 		"model":    func(s *CommentReplySettings) { s.Model = "two words" },
+		"template": func(s *CommentReplySettings) { s.Model = "{{source.body}}" },
 		"context":  func(s *CommentReplySettings) { s.Context = strings.Repeat("a", maxReplyContextBytes+1) },
 	} {
 		settings := valid
@@ -262,6 +342,9 @@ func TestCommentReplySettingsRefuseWhatCannotWork(t *testing.T) {
 	}
 	_, err := f.SaveCommentReplyPost(t.Context(), f.actor, "ws", "missing", valid)
 	require.ErrorIs(t, err, ErrNotFound)
+	f.insert(&models.Publication{ID: "text", WorkspaceID: "ws", CreatedByID: f.actor.UserID, Title: "Text only", Status: "draft"})
+	_, err = f.SaveCommentReplyPost(t.Context(), f.actor, "ws", "text", valid)
+	require.ErrorIs(t, err, ErrInvalid, "a post without Instagram gets no replies")
 	f.SetAILimits(false, 0)
 	_, err = f.SaveCommentReplyPost(t.Context(), f.actor, "ws", "train", valid)
 	require.ErrorIs(t, err, ErrInvalid, "replies need an AI provider")

@@ -74,7 +74,7 @@ func (s *Service) List(ctx context.Context, actor workspaceaccess.ActorFacts, wo
 	}
 	records := []workflowRecord{}
 	if err := s.db.NewSelect().Model(&records).Where("workspace_id = ?", workspaceID).
-		Where("NOT EXISTS (SELECT 1 FROM comment_reply_defaults d WHERE d.workflow_id = workflow_record.id)").Order("updated_at DESC").Limit(maxWorkflows).Scan(ctx); err != nil {
+		Where(notReplySettings).Order("updated_at DESC").Limit(maxWorkflows).Scan(ctx); err != nil {
 		return nil, err
 	}
 	lastRuns, err := s.lastLiveRuns(ctx, workspaceID)
@@ -148,7 +148,7 @@ func (s *Service) Save(ctx context.Context, actor workspaceaccess.ActorFacts, wo
 		}
 		now := time.Now().UTC()
 		if id == "" {
-			count, err := tx.NewSelect().Model((*workflowRecord)(nil)).Where("workspace_id = ?", workspaceID).Count(ctx)
+			count, err := tx.NewSelect().Model((*workflowRecord)(nil)).Where("workspace_id = ?", workspaceID).Where(notReplySettings).Count(ctx)
 			if err != nil {
 				return err
 			}
@@ -160,7 +160,7 @@ func (s *Service) Save(ctx context.Context, actor workspaceaccess.ActorFacts, wo
 			_, err = tx.NewInsert().Model(&record).Exec(ctx)
 			return err
 		}
-		result, err := tx.NewUpdate().Model((*workflowRecord)(nil)).Set("name = ?, description = ?, draft_json = ?, revision = revision + 1, updated_at = ?", name, input.Description, string(encoded), now).Where("id = ? AND workspace_id = ? AND revision = ?", id, workspaceID, input.ExpectedRevision).Exec(ctx)
+		result, err := tx.NewUpdate().Model((*workflowRecord)(nil)).Set("name = ?, description = ?, draft_json = ?, revision = revision + 1, updated_at = ?", name, input.Description, string(encoded), now).Where("id = ? AND workspace_id = ? AND revision = ?", id, workspaceID, input.ExpectedRevision).Where(notReplySettings).Exec(ctx)
 		if err != nil {
 			return err
 		}
@@ -270,7 +270,7 @@ func (s *Service) Pause(ctx context.Context, actor workspaceaccess.ActorFacts, w
 	if _, err := s.authorize(ctx, actor, workspaceID, workspaceaccess.LevelAdminister); err != nil {
 		return Workflow{}, err
 	}
-	result, err := s.db.NewUpdate().Model((*workflowRecord)(nil)).Set("enabled = ?, revision = revision + 1, updated_at = ?", false, time.Now().UTC()).Where("id = ? AND workspace_id = ? AND revision = ?", id, workspaceID, expected).Exec(ctx)
+	result, err := s.db.NewUpdate().Model((*workflowRecord)(nil)).Set("enabled = ?, revision = revision + 1, updated_at = ?", false, time.Now().UTC()).Where("id = ? AND workspace_id = ? AND revision = ?", id, workspaceID, expected).Where(notReplySettings).Exec(ctx)
 	if err != nil {
 		return Workflow{}, err
 	}
@@ -286,7 +286,7 @@ func (s *Service) Delete(ctx context.Context, actor workspaceaccess.ActorFacts, 
 	}
 	return organizationguard.WithWorkspace(ctx, s.db, workspaceID, func(ctx context.Context, tx bun.IDB) error {
 		var record workflowRecord
-		err := tx.NewSelect().Model(&record).Where("id = ? AND workspace_id = ?", id, workspaceID).Scan(ctx)
+		err := tx.NewSelect().Model(&record).Where("id = ? AND workspace_id = ?", id, workspaceID).Where(notReplySettings).Scan(ctx)
 		if err != nil {
 			return err
 		}
@@ -307,7 +307,7 @@ func (s *Service) Delete(ctx context.Context, actor workspaceaccess.ActorFacts, 
 
 func (s *Service) loadWorkflow(ctx context.Context, workspaceID, id string) (workflowRecord, error) {
 	var record workflowRecord
-	err := s.db.NewSelect().Model(&record).Where("id = ? AND workspace_id = ?", id, workspaceID).Scan(ctx)
+	err := s.db.NewSelect().Model(&record).Where("id = ? AND workspace_id = ?", id, workspaceID).Where(notReplySettings).Scan(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
 		return record, ErrNotFound
 	}
