@@ -3,7 +3,7 @@ import type { Step } from './api';
 import type { FieldSpec } from './fields';
 
 /** Limits match request_retry.go. Only requests that change nothing can be sent twice. */
-export const requestOptions = (inputs: Step['inputs']): FieldSpec[] => [
+export const requestOptions = (inputs: Step['inputs'] | undefined): FieldSpec[] => [
 	...(inputs?.method?.literal === 'GET' || inputs?.method?.literal === 'HEAD'
 		? [
 				{
