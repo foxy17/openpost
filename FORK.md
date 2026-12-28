@@ -14,6 +14,7 @@ The `custom` branch is the latest OpenPost release plus these changes:
 - The workflow editor wraps steps into rows, docks settings beside the canvas, edits several steps at once and shows a run on the same canvas (`canvas-*.ts`, `wire*`, `run-view.ts`, `run-history.svelte`, `selection-panel.svelte`).
 - Instagram photos, carousels and Reels can carry a caption poll when the account is connected through Facebook Login.
 - When YouTube refuses a custom thumbnail because the channel is not phone-verified, the post counts as published with a warning, and its playlist, translations and captions are still added.
+- Instagram posts are measured every hour for a week, then daily up to 30 days, with watch time, skip rate and wider totals for reels. The post page charts the growth (`instagram_reel_insights.go`, `post_growth.go`, `post-growth.*`).
 - The account menu links to this source code.
 
 ## Database

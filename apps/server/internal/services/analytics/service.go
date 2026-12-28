@@ -306,7 +306,8 @@ func (s *Service) listAnalyticsRenditions(ctx context.Context, workspaceID strin
 	// Workspace refresh can collect older published content through the same
 	// permission, provider-readiness, deduplication, and rate-limit gates.
 	if !force {
-		query = query.Where("COALESCE(publication.actual_run_at, publication.updated_at) >= ?", now.Add(-7*24*time.Hour))
+		query = query.Where("COALESCE(publication.actual_run_at, publication.updated_at) >= CASE WHEN rendition.platform = 'instagram' THEN ?::timestamptz ELSE ?::timestamptz END",
+			now.Add(-instagramGrowthWindow), now.Add(-7*24*time.Hour))
 	}
 	if err := query.Scan(ctx); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("list analytics renditions: %w", err)
@@ -679,6 +680,9 @@ func (s *Service) recordSuccessWithDailyReports(
 		return fmt.Errorf("load analytics sync state: %w", err)
 	}
 	streak, nextSyncAt := nextAnalyticsSyncSchedule(state, string(metricsJSON), metadataJSON, baseCadence, now)
+	if rendition != nil && account.Platform == "instagram" {
+		nextSyncAt = nextInstagramReading(baseCadence, now)
+	}
 
 	return s.db.RunInTx(ctx, &sql.TxOptions{}, func(ctx context.Context, tx bun.Tx) error {
 		captureKey := subjectType + ":" + subjectID + ":" + now.Truncate(time.Minute).Format(time.RFC3339)
@@ -1305,6 +1309,9 @@ func missingScopeMessage(scopes []string) string {
 }
 
 func providerContentCadence(provider string, age time.Duration) time.Duration {
+	if provider == "instagram" {
+		return instagramContentCadence(age)
+	}
 	cadence := contentCadence(age)
 	if provider == "x" && cadence > 0 {
 		return accountCadence

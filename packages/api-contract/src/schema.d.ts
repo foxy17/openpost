@@ -1526,6 +1526,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/analytics/posts/{publication_id}/growth": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the reading history of one post
+         * @description Returns every stored reading of the post's Instagram outputs, oldest first. Never contacts a provider.
+         */
+        get: operations["get-post-growth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/analytics/refresh": {
         parameters: {
             query?: never;
@@ -13430,6 +13450,15 @@ export interface components {
             /** @description Publications and reusable assets using this media */
             usage: components["schemas"]["MediaUsageItem"][] | null;
         };
+        GetPostGrowthOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/GetPostGrowthOutputBody.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["PostGrowth"][];
+        };
         GetPostResultsOutputBody: {
             /**
              * Format: uri
@@ -13516,6 +13545,13 @@ export interface components {
             DisplayName: string;
             Handle: string;
             RemoteID: string;
+        };
+        GrowthPoint: {
+            /** Format: date-time */
+            captured_at: string;
+            metrics: {
+                [key: string]: number;
+            };
         };
         "Health-checkResponse": {
             /**
@@ -17069,6 +17105,14 @@ export interface components {
             publication_id?: string;
             /** Format: int64 */
             value: number;
+        };
+        PostGrowth: {
+            account_id: string;
+            platform: string;
+            points: components["schemas"]["GrowthPoint"][];
+            /** Format: date-time */
+            published_at: string;
+            rendition_id: string;
         };
         PostImportOverviewResponse: {
             /**
@@ -30576,6 +30620,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GetPostResultsOutputBody"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-post-growth": {
+        parameters: {
+            query: {
+                /** @description Workspace ID */
+                workspace_id: string;
+            };
+            header?: never;
+            path: {
+                /** @description Publication ID */
+                publication_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GetPostGrowthOutputBody"];
                 };
             };
             /** @description Bad Request */

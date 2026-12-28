@@ -193,22 +193,33 @@ func (i *InstagramAdapter) FetchAccountAnalytics(ctx context.Context, accessToke
 }
 
 func (i *InstagramAdapter) FetchContentAnalytics(ctx context.Context, accessToken string, input ContentAnalyticsRequest) (AnalyticsValues, error) {
+	values, _, err := i.fetchContentValues(ctx, accessToken, input)
+	return values, err
+}
+
+// fetchContentValues also names the posts that are videos, for reel insights.
+func (i *InstagramAdapter) fetchContentValues(ctx context.Context, accessToken string, input ContentAnalyticsRequest) (AnalyticsValues, []string, error) {
 	total := AnalyticsValues{}
+	videos := []string{}
 	for _, externalID := range uniqueNonEmpty(input.ExternalIDs) {
-		baseQuery := url.Values{"fields": {"like_count,comments_count"}}
+		baseQuery := url.Values{"fields": {"like_count,comments_count,media_type"}}
 		body, err := doMetaRequest(ctx, http.MethodGet, i.graphURL(externalID)+"?"+baseQuery.Encode(), nil, bearerHeaders(accessToken))
 		if err != nil {
-			return nil, fmt.Errorf("instagram content analytics: %w", normalizeMetaPublishError(err))
+			return nil, nil, fmt.Errorf("instagram content analytics: %w", normalizeMetaPublishError(err))
 		}
 		var base struct {
 			LikeCount     *int64 `json:"like_count"`
 			CommentsCount *int64 `json:"comments_count"`
+			MediaType     string `json:"media_type"`
 		}
 		if err := json.Unmarshal(body, &base); err != nil {
-			return nil, fmt.Errorf("decoding instagram content analytics: %w", err)
+			return nil, nil, fmt.Errorf("decoding instagram content analytics: %w", err)
 		}
 		addOptionalMetric(total, MetricLikes, base.LikeCount)
 		addOptionalMetric(total, MetricComments, base.CommentsCount)
+		if base.MediaType == "VIDEO" {
+			videos = append(videos, externalID)
+		}
 
 		response, err := fetchMetaInsights(
 			ctx,
@@ -217,11 +228,11 @@ func (i *InstagramAdapter) FetchContentAnalytics(ctx context.Context, accessToke
 			[]string{"views", "reach", "saved", "shares", "reposts"},
 		)
 		if err != nil {
-			return nil, fmt.Errorf("instagram content insights: %w", err)
+			return nil, nil, fmt.Errorf("instagram content insights: %w", err)
 		}
 		addMetaInsights(total, response)
 	}
-	return total, nil
+	return total, videos, nil
 }
 
 func (t *ThreadsAdapter) AnalyticsSupport() AnalyticsSupport {
@@ -267,15 +278,24 @@ func (t *ThreadsAdapter) FetchContentAnalytics(ctx context.Context, accessToken 
 }
 
 type metaInsightsResponse struct {
-	Data []struct {
-		Name   string `json:"name"`
-		Values []struct {
-			Value json.RawMessage `json:"value"`
-		} `json:"values"`
-		TotalValue struct {
-			Value json.RawMessage `json:"value"`
-		} `json:"total_value"`
-	} `json:"data"`
+	Data []metaInsight `json:"data"`
+}
+
+type metaInsight struct {
+	Name   string `json:"name"`
+	Values []struct {
+		Value json.RawMessage `json:"value"`
+	} `json:"values"`
+	TotalValue struct {
+		Value json.RawMessage `json:"value"`
+	} `json:"total_value"`
+}
+
+func metaInsightValue(item metaInsight) json.RawMessage {
+	if len(item.TotalValue.Value) == 0 && len(item.Values) > 0 {
+		return item.Values[len(item.Values)-1].Value
+	}
+	return item.TotalValue.Value
 }
 
 func fetchMetaInsights(
@@ -363,11 +383,7 @@ func addMetaInsights(target AnalyticsValues, response metaInsightsResponse) {
 		if !supported {
 			continue
 		}
-		raw := item.TotalValue.Value
-		if len(raw) == 0 && len(item.Values) > 0 {
-			raw = item.Values[len(item.Values)-1].Value
-		}
-		value, ok := analyticsInt(raw)
+		value, ok := analyticsInt(metaInsightValue(item))
 		if !ok {
 			continue
 		}

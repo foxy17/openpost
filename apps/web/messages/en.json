@@ -9554,5 +9554,19 @@
 	"python_packages_needs": "Also installs {packages}",
 	"python_packages_install": "Install {name} {version}",
 	"python_packages_use_version": "Use {name} {version}",
-	"python_packages_remove_version": "Remove {name} {version}"
+	"python_packages_remove_version": "Remove {name} {version}",
+	"post_growth": "Growth",
+	"post_growth_per_hour": "Per hour",
+	"post_growth_view": "How growth is shown",
+	"post_growth_gained": "{value} from {from} to {to}",
+	"post_growth_waiting": "Growth appears after the second reading.",
+	"post_growth_checked": "Checked {time}. Instagram can take up to 48 hours to update its numbers.",
+	"analytics_viewers": "Viewers",
+	"analytics_interactions": "Interactions",
+	"analytics_all_views": "Views with ads and Facebook",
+	"analytics_all_viewers": "Viewers with ads",
+	"analytics_all_likes": "Likes with ads",
+	"analytics_all_comments": "Comments with ads",
+	"analytics_crossposted_views": "Instagram and Facebook views",
+	"analytics_facebook_views": "Facebook views"
 }

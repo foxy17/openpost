@@ -66,6 +66,22 @@ export function analyticsMetricLabel(key: string): string {
 			return m.analytics_subscribers_gained();
 		case 'subscribers_lost':
 			return m.analytics_subscribers_lost();
+		case 'viewers':
+			return m.analytics_viewers();
+		case 'total_interactions':
+			return m.analytics_interactions();
+		case 'total_views':
+			return m.analytics_all_views();
+		case 'total_viewers':
+			return m.analytics_all_viewers();
+		case 'total_likes':
+			return m.analytics_all_likes();
+		case 'total_comments':
+			return m.analytics_all_comments();
+		case 'crossposted_views':
+			return m.analytics_crossposted_views();
+		case 'facebook_views':
+			return m.analytics_facebook_views();
 		default:
 			return key.replaceAll('_', ' ');
 	}

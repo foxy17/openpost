@@ -114,6 +114,7 @@ func (h *AnalyticsHandler) RegisterRoutes(api huma.API) {
 	h.registerExportRoute(api)
 	h.registerFreshnessRoute(api)
 	h.registerPostResultsRoute(api)
+	h.registerPostGrowthRoute(api)
 	h.registerTopPostsRoute(api)
 
 	huma.Register(api, huma.Operation{

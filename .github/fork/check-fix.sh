@@ -41,6 +41,8 @@ for path in \
   apps/server/internal/services/workflows/python_test.go \
   apps/server/cmd/openpost-python-runner/runner_linux_test.go \
   apps/server/internal/platform/instagram_poll_test.go \
+  apps/server/internal/platform/instagram_reel_insights_test.go \
+  apps/server/internal/services/analytics/post_growth_test.go \
   apps/server/internal/services/publisher/caption_poll_test.go \
   apps/web/src/lib/components/compose/polls.test.ts; do
   git cat-file -e ":$path" 2>/dev/null || stop "The fix removes $path."
