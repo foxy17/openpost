@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/svelte-query';
 import type { PostGrowth as Growth } from '@openpost/query-catalog';
 import { afterEach, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { cleanup, render } from 'vitest-browser-svelte';
 import { client } from '#lib/api/client.ts';
 import { queryClient } from '#lib/query/client.ts';
@@ -49,12 +49,17 @@ it('reads out what was gained between two readings', async () => {
 	await page.viewport(390, 844);
 	show([reel]);
 	await expect.element(page.getByRole('tab', { name: /Views/ })).toHaveTextContent('130');
+	const readout = page.getByTestId('post-growth-readout');
+	await page.getByRole('group', { name: 'Views', exact: true }).click();
+	await userEvent.keyboard('{End}');
+	await expect.element(readout).toHaveTextContent('130 · Dec 28, 5:00 PM');
+
 	await page.getByRole('button', { name: 'Per hour' }).click();
-	const chart = page.getByRole('group', { name: 'Views, Per hour' });
-	await chart.click();
+	await page.getByRole('group', { name: 'Views, Per hour' }).click();
+	await userEvent.keyboard('{Home}{ArrowRight}');
 	await expect
-		.element(page.getByTestId('post-growth-readout'))
-		.toHaveTextContent(/^About \+\d+ from Dec 28, .+ to Dec 28, .+ PM$/);
+		.element(readout)
+		.toHaveTextContent('About +60 from Dec 28, 3:00 PM to Dec 28, 4:00 PM');
 	expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
 });
 
@@ -69,12 +74,22 @@ it('shows watch time in seconds and skip rate as a percentage, without a gain pe
 	await expect.element(page.getByRole('button', { name: 'Per hour' })).not.toBeInTheDocument();
 });
 
-it('says when the chart will appear, and shows nothing for posts without readings', async () => {
-	const one = show([{ ...reel, points: [reading('15:00', { skip_rate: 4000 })] }]);
+it('dates a number by its own last reading', async () => {
+	const missing = reading('18:00', { views: 150 });
+	show([{ ...reel, points: [...reel.points, missing] }]);
+	await expect.element(page.getByText(/^Checked Dec 28, 6:00 PM/)).toBeVisible();
+	await page.getByRole('tab', { name: /Average view duration/ }).click();
+	await expect.element(page.getByText(/^Checked Dec 28, 5:00 PM/)).toBeVisible();
+});
+
+it('says when the chart will appear', async () => {
+	show([{ ...reel, points: [reading('15:00', { skip_rate: 4000 })] }]);
 	await expect.element(page.getByText('Growth appears after the second reading.')).toBeVisible();
-	await one.unmount();
-	queryClient.clear();
+});
+
+it('shows nothing for a post without readings', async () => {
 	show([]);
-	await vi.waitFor(() => expect(client.GET).toHaveBeenCalled());
+	await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
+	expect(client.GET).toHaveBeenCalledOnce();
 	await expect.element(page.getByTestId('post-growth')).not.toBeInTheDocument();
 });

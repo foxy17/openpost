@@ -4,8 +4,8 @@ import type { PostGrowth } from '@openpost/query-catalog';
 const HOUR = 3_600_000;
 
 export type Reading = { at: number; value: number };
-/** One position on the running total, with the reading nearest to it. */
-export type TotalStep = { at: number; value: number; nearest: Reading };
+/** One position on the running total. `measured` is false between two readings. */
+export type TotalStep = Reading & { measured: boolean };
 /** One bar: what was gained from `at` to `end`, as an hourly average. */
 export type HourlyStep = { at: number; end: number; value: number; gained: number };
 
@@ -77,7 +77,7 @@ export function readingsOf(growth: PostGrowth, metric: string): Reading[] {
 /** Hours per step: one, unless that leaves too little room for each. */
 export function stepHours(readings: readonly Reading[], maxSteps: number): number {
 	const hours = ((readings.at(-1)?.at ?? 0) - (readings[0]?.at ?? 0)) / HOUR;
-	return [1, 3, 6, 12, 24].find((size) => hours / size <= maxSteps) ?? 48;
+	return [1, 3, 6, 12, 24].find((size) => hours / size <= maxSteps) ?? Math.ceil(hours / maxSteps);
 }
 
 /** The value at a moment. Between two readings the line is straight. */
@@ -102,9 +102,7 @@ export function totalSteps(readings: readonly Reading[], hours: number): TotalSt
 	return moments(readings, hours).map((at) => ({
 		at,
 		value: valueAt(readings, at),
-		nearest: readings.reduce((best, reading) =>
-			Math.abs(reading.at - at) < Math.abs(best.at - at) ? reading : best
-		)
+		measured: readings.some((reading) => reading.at === at)
 	}));
 }
 

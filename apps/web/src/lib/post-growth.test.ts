@@ -50,7 +50,9 @@ describe('post growth', () => {
 
 	it('spreads a gain over the hours between two uneven readings', () => {
 		const readings = readingsOf(growth([1, { views: 40 }], [4, { views: 100 }]), 'views');
-		expect(totalSteps(readings, 1).map(({ value }) => value)).toEqual([0, 40, 60, 80, 100]);
+		const totals = totalSteps(readings, 1);
+		expect(totals.map(({ value }) => value)).toEqual([0, 40, 60, 80, 100]);
+		expect(totals.map(({ measured }) => measured)).toEqual([true, true, false, false, true]);
 		expect(hourlySteps(readings, 1).map(({ value }) => value)).toEqual([40, 20, 20, 20]);
 	});
 
@@ -84,6 +86,13 @@ describe('post growth', () => {
 		const readings = readingsOf(growth([1, { views: 1 }], [30 * 24, { views: 9 }]), 'views');
 		expect(stepHours(readings, 100)).toBe(12);
 		expect(stepHours(readings.slice(0, 2), 100)).toBe(1);
+	});
+
+	it('stays within the room there is for a post that is years old', () => {
+		const readings = readingsOf(growth([1, { views: 1 }], [5 * 8760, { views: 9 }]), 'views');
+		const bars = hourlySteps(readings, stepHours(readings, 30));
+		expect(bars.length).toBeGreaterThan(20);
+		expect(bars.length).toBeLessThanOrEqual(30);
 	});
 
 	it('draws nothing from a single reading', () => {

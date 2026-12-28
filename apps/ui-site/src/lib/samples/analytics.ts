@@ -159,6 +159,30 @@ function content(result: PostResult): Content {
 	};
 }
 
+/** Readings that rise fast at first and level off at today's numbers. */
+function growth(item: Content): Schemas['PostGrowth'] {
+	const start = Date.parse(item.published_at);
+	const end = Date.parse(syncedAt);
+	const checks = 48;
+	return {
+		rendition_id: item.rendition_id ?? '',
+		account_id: item.account_id,
+		platform: item.platform,
+		published_at: item.published_at,
+		metric_metadata: item.metric_metadata,
+		points: Array.from({ length: checks }, (_, index) => {
+			const part = (index + 1) / checks;
+			const share = (1 - Math.exp(-4 * part)) / (1 - Math.exp(-4));
+			return {
+				captured_at: new Date(start + (end - start) * part).toISOString(),
+				metrics: Object.fromEntries(
+					Object.entries(item.metrics).map(([key, value]) => [key, Math.round(value * share)])
+				)
+			};
+		})
+	};
+}
+
 const inPeriod = (period: Period) =>
 	results.filter(({ spec, account }) => {
 		const ago = daysSince(dayKey(spec.when));
@@ -499,6 +523,14 @@ export const analyticsSamples: Samples = {
 	'/analytics/week': { get: lastWeek },
 	'/analytics/posts/{publication_id}': {
 		get: ({ params }) => ({ items: resultsOf(params.publication_id).map(content) })
+	},
+	'/analytics/posts/{publication_id}/growth': {
+		get: ({ params }) => ({
+			items: resultsOf(params.publication_id)
+				.map(content)
+				.filter(({ platform }) => platform === 'instagram')
+				.map(growth)
+		})
 	},
 	'/workspaces/{workspace_id}/links/report': {
 		get: {

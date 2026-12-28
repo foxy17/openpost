@@ -64,8 +64,9 @@ func (s *Service) PostGrowth(ctx context.Context, workspaceID, publicationID str
 	if err := s.db.NewSelect().Model(&snapshots).
 		Column("rendition_id", "social_account_id", "platform", "metrics_json", "metric_metadata_json", "captured_at").
 		Where("workspace_id = ?", workspaceID).
-		Where("publication_id = ?", publicationID).
-		Where("platform = 'instagram'").
+		// Through the renditions, so the per-rendition history index serves the read.
+		Where("rendition_id IN (?)", s.db.NewSelect().Model((*models.Rendition)(nil)).Column("id").
+			Where("publication_id = ?", publicationID).Where("platform = 'instagram'")).
 		Order("rendition_id", "captured_at").
 		Scan(ctx); err != nil {
 		return nil, fmt.Errorf("load post growth: %w", err)

@@ -1,6 +1,8 @@
 package platform
 
 import (
+	"encoding/json"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -9,34 +11,46 @@ import (
 )
 
 const (
-	reelMetaBase = `{"like_count":29,"comments_count":6,"media_type":"VIDEO"}`
-	reelCore     = `{"data":[{"name":"views","values":[{"value":1300}]},{"name":"reach","values":[{"value":1050}]}]}`
-	reelRefused  = `{"error":{"message":"unsupported metric","code":100}}`
+	reelBase = `{"like_count":29,"comments_count":6,"media_type":"VIDEO"}`
+	// limited stands in for a counter that hits Instagram's rate limit.
+	limited = -1
 )
 
-// answerReel answers one reel's requests by the first metric each one asks for.
-func answerReel(t *testing.T, base string, answers map[string]string) *[]string {
+var reelCore = map[string]float64{"views": 1300, "reach": 1050, "saved": 3, "shares": 6, "reposts": 1}
+
+// answerReel plays Instagram: a request gets the counters it names, and one
+// unknown counter refuses the whole request. It returns what was asked.
+func answerReel(t *testing.T, base string, extra map[string]float64) *[]string {
 	t.Helper()
 	original := httpClient
 	t.Cleanup(func() { httpClient = original })
+	known := maps.Clone(reelCore)
+	maps.Copy(known, extra)
 	asked := &[]string{}
 	httpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if !strings.HasSuffix(r.URL.Path, "/insights") {
 			require.Contains(t, r.URL.Query().Get("fields"), "media_type")
 			return jsonResponse(r, base), nil
 		}
-		metrics := r.URL.Query().Get("metric")
-		*asked = append(*asked, metrics)
-		first, _, _ := strings.Cut(metrics, ",")
-		body, known := answers[first]
-		if !known {
-			body = reelRefused
+		requested := r.URL.Query().Get("metric")
+		*asked = append(*asked, requested)
+		data := []map[string]any{}
+		for name := range strings.SplitSeq(requested, ",") {
+			value, ok := known[name]
+			if !ok || value == limited {
+				code := "100"
+				if ok {
+					code = "80002"
+				}
+				response := jsonResponse(r, `{"error":{"message":"refused","code":`+code+`}}`)
+				response.StatusCode = http.StatusBadRequest
+				return response, nil
+			}
+			data = append(data, map[string]any{"name": name, "values": []map[string]any{{"value": value}}})
 		}
-		response := jsonResponse(r, body)
-		if strings.Contains(body, `"error"`) {
-			response.StatusCode = http.StatusBadRequest
-		}
-		return response, nil
+		body, err := json.Marshal(map[string]any{"data": data})
+		require.NoError(t, err)
+		return jsonResponse(r, string(body)), nil
 	})}
 	return asked
 }
@@ -51,32 +65,30 @@ func reelMeasurements(t *testing.T, adapter *InstagramAdapter, profile string) A
 }
 
 func TestReelInsightsKeepWatchTimeAndSkipRateInTheirOwnUnits(t *testing.T) {
-	answerReel(t, reelMetaBase, map[string]string{
-		"views":                   reelCore,
-		"ig_reels_avg_watch_time": `{"data":[{"name":"ig_reels_avg_watch_time","values":[{"value":14250}]},{"name":"ig_reels_video_view_total_time","values":[{"value":18525000}]},{"name":"reels_skip_rate","values":[{"value":41.37}]},{"name":"total_interactions","values":[{"value":39}]}]}`,
-		"viewers":                 `{"data":[{"name":"viewers","values":[{"value":1056}]},{"name":"total_views","values":[{"value":1310}]}]}`,
+	asked := answerReel(t, reelBase, map[string]float64{
+		"ig_reels_avg_watch_time": 14250, "ig_reels_video_view_total_time": 18525000, "reels_skip_rate": 41.37, "total_interactions": 39,
+		"viewers": 1056, "total_views": 1310, "total_viewers": 1060, "total_likes": 29, "total_comments": 6,
 	})
 	measured := reelMeasurements(t, NewInstagramAdapter("id", "secret", ""), "short_video")
 
-	require.EqualValues(t, 1300, measured[MetricViews].Value)
-	require.EqualValues(t, 29, measured[MetricLikes].Value)
+	for metric, want := range map[string]int64{
+		MetricViews: 1300, MetricLikes: 29, MetricAverageViewDuration: 14250, "total_watch_time": 18525000, "skip_rate": 4137,
+		"total_interactions": 39, "viewers": 1056, "total_views": 1310, "total_viewers": 1060, "total_likes": 29, "total_comments": 6,
+	} {
+		require.Contains(t, measured, metric)
+		require.Equal(t, want, measured[metric].Value, metric)
+	}
 	require.Equal(t, AnalyticsMetricAggregationLifetimeTotal, measured[MetricViews].Aggregation)
-	require.EqualValues(t, 14250, measured[MetricAverageViewDuration].Value)
 	require.Equal(t, AnalyticsMetricUnitMilliseconds, measured[MetricAverageViewDuration].Unit)
 	require.Equal(t, AnalyticsMetricAggregationCurrentSnapshot, measured[MetricAverageViewDuration].Aggregation)
-	require.EqualValues(t, 18525000, measured["total_watch_time"].Value)
-	require.EqualValues(t, 4137, measured["skip_rate"].Value)
 	require.Equal(t, AnalyticsMetricUnitBasisPoints, measured["skip_rate"].Unit)
-	require.EqualValues(t, 1056, measured["viewers"].Value)
-	require.EqualValues(t, 1310, measured["total_views"].Value)
+
+	require.Contains(t, *asked, "crossposted_views,facebook_views")
 	require.NotContains(t, measured, "facebook_views", "a refused counter stays missing instead of becoming zero")
 }
 
 func TestReelInsightsNeverCostTheMainNumbers(t *testing.T) {
-	asked := answerReel(t, reelMetaBase, map[string]string{
-		"views":                   reelCore,
-		"ig_reels_avg_watch_time": `{"error":{"message":"limit","code":80002}}`,
-	})
+	asked := answerReel(t, reelBase, map[string]float64{"ig_reels_avg_watch_time": limited})
 	measured := reelMeasurements(t, NewInstagramAdapter("id", "secret", ""), "short_video")
 	require.EqualValues(t, 1300, measured[MetricViews].Value)
 	require.NotContains(t, measured, MetricAverageViewDuration)
@@ -84,16 +96,16 @@ func TestReelInsightsNeverCostTheMainNumbers(t *testing.T) {
 }
 
 func TestReelInsightsAreAskedOnlyWhereInstagramHasThem(t *testing.T) {
-	answers := map[string]string{"views": reelCore}
-	asked := answerReel(t, `{"like_count":1,"comments_count":0,"media_type":"IMAGE"}`, answers)
+	asked := answerReel(t, `{"like_count":1,"comments_count":0,"media_type":"IMAGE"}`, nil)
 	reelMeasurements(t, NewInstagramAdapter("id", "secret", ""), "")
 	require.Len(t, *asked, 1, "a photo has no watch time")
 
-	asked = answerReel(t, reelMetaBase, answers)
+	asked = answerReel(t, reelBase, nil)
 	reelMeasurements(t, NewInstagramAdapter("id", "secret", ""), "story")
 	require.Len(t, *asked, 1, "a story is not a reel")
 
-	asked = answerReel(t, reelMetaBase, answers)
+	asked = answerReel(t, reelBase, nil)
 	reelMeasurements(t, NewInstagramLoginAdapter("id", "secret", ""), "short_video")
-	require.NotContains(t, strings.Join(*asked, ","), "viewers", "Instagram Login does not offer the wider totals")
+	require.Contains(t, strings.Join(*asked, " "), "reels_skip_rate")
+	require.NotContains(t, strings.Join(*asked, " "), "viewers", "Instagram Login does not offer the wider totals")
 }

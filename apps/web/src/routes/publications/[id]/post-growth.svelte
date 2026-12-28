@@ -66,7 +66,8 @@
 	);
 	const totals = $derived(active && width ? totalSteps(active.readings, hours) : []);
 	const gains = $derived(active && width ? hourlySteps(active.readings, hours) : []);
-	const checked = $derived(growth?.points.at(-1)?.captured_at);
+	/** This metric's own last reading: Instagram can leave one out of a newer check. */
+	const checked = $derived(active?.readings.at(-1)?.at);
 
 	function format(value: number, short = false, metricKey = active?.key ?? '') {
 		const unit = growth?.metric_metadata[metricKey]?.unit;
@@ -89,12 +90,14 @@
 		return short ? formatCompactCount(rounded) : formatCount(rounded);
 	}
 	const time = (at: number) => formatDateTime(at, timeZone);
-	/** A total gives the nearest real reading. A bar's gain is an estimate between readings. */
+	/** Says what the chart draws, and when that is an estimate between readings. */
 	const readout = $derived.by(() => {
 		if (scrubbed === null) return '';
 		if (!hourly) {
-			const reading = totals[scrubbed]?.nearest;
-			return reading ? `${format(reading.value)} · ${time(reading.at)}` : '';
+			const step = totals[scrubbed];
+			if (!step) return '';
+			const words = { value: format(step.value), time: time(step.at) };
+			return step.measured ? `${words.value} · ${words.time}` : m.post_growth_estimate(words);
 		}
 		const bar = gains[scrubbed];
 		return bar
