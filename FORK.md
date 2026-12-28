@@ -18,6 +18,10 @@ The `custom` branch is the latest OpenPost release plus these changes:
 - AI can answer new Instagram comments, set per post with workspace defaults: context, model, and whether replies wait for approval (`comment_reply_*.go`, `comment_replies.go`, `comment-replies/`).
 - The account menu links to this source code.
 
+## Releases
+
+Notes for fork releases are in [`docs/fork/`](docs/fork/). Fork tags start with `fork-`, so they never collide with an OpenPost version.
+
 ## Database
 
 Fork migrations are numbered from `9001`, so they never collide with a new OpenPost migration. They only add to the schema.
