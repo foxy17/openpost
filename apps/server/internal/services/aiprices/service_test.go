@@ -137,6 +137,20 @@ func TestSavingTheSameSettingKeepsTheRunningFetch(t *testing.T) {
 	require.EqualValues(t, 1, prices.fetches.Load())
 }
 
+func TestPricesCanBeTurnedOffBeforeTheFirstFetch(t *testing.T) {
+	t.Parallel()
+	service, prices, _, _ := newService(t)
+	status, err := service.Status(t.Context())
+	require.NoError(t, err)
+	require.True(t, status.Automatic)
+	require.NoError(t, service.SetAutomatic(t.Context(), false))
+	require.NoError(t, service.SyncIfDue(t.Context()))
+	require.Zero(t, prices.fetches.Load())
+	status, err = service.Status(t.Context())
+	require.NoError(t, err)
+	require.False(t, status.Automatic)
+}
+
 func TestManualPriceWinsUntilItIsRemoved(t *testing.T) {
 	t.Parallel()
 	service, prices, _, now := newService(t)

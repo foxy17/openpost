@@ -3,6 +3,7 @@ package aiprices
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -147,8 +148,9 @@ func (s *Service) Run(ctx context.Context) {
 
 func (s *Service) SyncIfDue(ctx context.Context) error {
 	now := s.now().UTC()
-	claimed, err := s.db.NewRaw(`UPDATE ai_price_sync SET checked_at = ?
-WHERE automatic AND (fetched_at IS NULL OR fetched_at <= ?) AND (checked_at IS NULL OR checked_at <= ?)`,
+	claimed, err := s.db.NewRaw(`INSERT INTO ai_price_sync AS sync (checked_at) VALUES (?)
+ON CONFLICT (id) DO UPDATE SET checked_at = EXCLUDED.checked_at
+WHERE sync.automatic AND (sync.fetched_at IS NULL OR sync.fetched_at <= ?) AND (sync.checked_at IS NULL OR sync.checked_at <= ?)`,
 		now, now.Add(-syncEvery), now.Add(-retryAfter)).Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("claim AI price update: %w", err)
@@ -218,7 +220,9 @@ func (s *Service) RemoveManual(ctx context.Context, model string) error {
 
 func (s *Service) SetAutomatic(ctx context.Context, automatic bool) error {
 	// Turning it on makes a fetch due again. Saving the same choice leaves a running fetch alone.
-	_, err := s.db.NewRaw("UPDATE ai_price_sync SET automatic = ?0, checked_at = CASE WHEN automatic = ?0 THEN checked_at END", automatic).Exec(ctx)
+	_, err := s.db.NewRaw(`INSERT INTO ai_price_sync AS sync (automatic) VALUES (?)
+ON CONFLICT (id) DO UPDATE SET automatic = EXCLUDED.automatic,
+ checked_at = CASE WHEN sync.automatic = EXCLUDED.automatic THEN sync.checked_at END`, automatic).Exec(ctx)
 	return err
 }
 
@@ -240,8 +244,9 @@ type AIPriceStatus struct {
 }
 
 func (s *Service) Status(ctx context.Context) (AIPriceStatus, error) {
-	status := AIPriceStatus{Models: []AIModelPrice{}}
-	if err := s.db.NewSelect().Table("ai_price_sync").Column("automatic", "failed", "fetched_at").Scan(ctx, &status.Automatic, &status.Failed, &status.FetchedAt); err != nil {
+	// Fetching is on until someone turns it off, so no row yet means automatic.
+	status := AIPriceStatus{Automatic: true, Models: []AIModelPrice{}}
+	if err := s.db.NewSelect().Table("ai_price_sync").Column("automatic", "failed", "fetched_at").Scan(ctx, &status.Automatic, &status.Failed, &status.FetchedAt); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return status, fmt.Errorf("load AI price status: %w", err)
 	}
 	// A price set before the model is used is listed too, so it can be removed.

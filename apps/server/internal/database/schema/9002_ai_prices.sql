@@ -9,7 +9,8 @@ CREATE TABLE ai_prices (
     PRIMARY KEY (model, source)
 );
 
--- One row holds whether prices are fetched and how the last fetch went.
+-- At most one row holds whether prices are fetched and how the last fetch went.
+-- It starts empty: a seeded row would clash with the row a backup restores.
 CREATE TABLE ai_price_sync (
     id boolean PRIMARY KEY DEFAULT true CHECK (id),
     automatic boolean NOT NULL DEFAULT true,
@@ -17,7 +18,6 @@ CREATE TABLE ai_price_sync (
     checked_at timestamptz,
     fetched_at timestamptz
 );
-INSERT INTO ai_price_sync DEFAULT VALUES;
 
 -- Costs from before this migration keep an empty source: some were estimates.
 ALTER TABLE workflow_ai_usage
