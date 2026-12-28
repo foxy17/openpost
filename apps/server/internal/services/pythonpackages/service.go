@@ -120,11 +120,11 @@ func (s *Service) Install(ctx context.Context, requirement, digest string) error
 	if pythonrunner.Digest(files) != digest {
 		return ErrChanged
 	}
-	if err := s.runner.Install(ctx, files); err != nil {
-		return err
-	}
 	record := packageRecord{Name: packageName(files[0].Name), Version: files[0].Version, Files: files, CreatedAt: time.Now().UTC()}
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return s.change(ctx, func(ctx context.Context, tx bun.Tx) error {
+		if err := s.runner.Install(ctx, files); err != nil {
+			return err
+		}
 		if _, err := tx.NewInsert().Model(&record).On("CONFLICT (name, version) DO UPDATE").Set("files = EXCLUDED.files").Exec(ctx); err != nil {
 			return err
 		}
@@ -132,9 +132,20 @@ func (s *Service) Install(ctx context.Context, requirement, digest string) error
 	})
 }
 
+// change runs one package change at a time, so the runner's files and the rows
+// that name them always agree.
+func (s *Service) change(ctx context.Context, apply func(context.Context, bun.Tx) error) error {
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('openpost:python-packages', 0))"); err != nil {
+			return err
+		}
+		return apply(ctx, tx)
+	})
+}
+
 // Activate makes steps use another installed version from their next run.
 func (s *Service) Activate(ctx context.Context, name, version string) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return s.change(ctx, func(ctx context.Context, tx bun.Tx) error {
 		return activate(ctx, tx, name, version)
 	})
 }
@@ -154,12 +165,11 @@ func activate(ctx context.Context, tx bun.Tx, name, version string) error {
 }
 
 // Remove forgets one version. used says whether a workflow imports the package.
-// The rows stay locked until the files are gone, so nobody can switch to this
-// version meanwhile, and a refusal by the runner keeps it.
+// A refusal by the runner keeps it.
 func (s *Service) Remove(ctx context.Context, name, version string, used bool) error {
-	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return s.change(ctx, func(ctx context.Context, tx bun.Tx) error {
 		versions := []packageRecord{}
-		if err := tx.NewSelect().Model(&versions).Where("name = ?", name).Order("version").For("UPDATE").Scan(ctx); err != nil {
+		if err := tx.NewSelect().Model(&versions).Where("name = ?", name).Scan(ctx); err != nil {
 			return err
 		}
 		index := slices.IndexFunc(versions, func(record packageRecord) bool { return record.Version == version })

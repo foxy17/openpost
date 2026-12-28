@@ -3,6 +3,7 @@ package pythonpackages
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 
@@ -116,27 +117,55 @@ func TestVersionsCanBeSwitchedAndRemoved(t *testing.T) {
 	require.Equal(t, []string{"2.2.0", "2.1.0"}, runner.removed)
 }
 
-func TestNobodyCanSwitchToAVersionBeingRemoved(t *testing.T) {
+func TestPackageChangesTakeTurns(t *testing.T) {
 	t.Parallel()
 	s, runner := newService(t)
 	install(t, s, "ytscrape==2.1.0")
 	install(t, s, "ytscrape==2.2.0")
 	switched := make(chan error, 1)
+	early := false
 	runner.remove = func() error {
 		go func() { switched <- s.Activate(context.WithoutCancel(t.Context()), "ytscrape", "2.1.0") }()
-		select {
-		case err := <-switched:
-			t.Errorf("switched during the removal: %v", err)
-		case <-time.After(300 * time.Millisecond):
-		}
+		time.Sleep(300 * time.Millisecond)
+		early = len(switched) > 0
 		return nil
 	}
 	require.NoError(t, s.Remove(t.Context(), "ytscrape", "2.1.0", false))
-	require.ErrorIs(t, <-switched, ErrNotFound)
+	require.False(t, early, "switched to a version while it was being removed")
+	select {
+	case err := <-switched:
+		require.ErrorIs(t, err, ErrNotFound)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the switch never finished")
+	}
 	status, err := s.Status(t.Context())
 	require.NoError(t, err)
 	require.Len(t, status.Packages, 1)
 	require.True(t, status.Packages[0].Active)
+}
+
+func TestInstallsAtTheSameTimeLeaveOneActive(t *testing.T) {
+	t.Parallel()
+	s, _ := newService(t)
+	var group sync.WaitGroup
+	for range 4 {
+		for _, requirement := range []string{"ytscrape==2.1.0", "ytscrape==2.2.0"} {
+			group.Go(func() {
+				check, err := s.Check(t.Context(), requirement)
+				if err == nil {
+					err = s.Install(t.Context(), requirement, check.Digest)
+				}
+				if err != nil {
+					t.Error(err)
+				}
+			})
+		}
+	}
+	group.Wait()
+	status, err := s.Status(t.Context())
+	require.NoError(t, err)
+	require.Len(t, status.Packages, 2)
+	require.NotEqual(t, status.Packages[0].Active, status.Packages[1].Active)
 }
 
 func TestARefusedRemovalKeepsThePackage(t *testing.T) {

@@ -1,6 +1,6 @@
 import type { Run, Step } from './api';
 import { actions, stepDisplayName } from './catalog';
-import { stepLocations } from './operations';
+import { authoredCode, stepLocations } from './operations';
 import { referenceTokens, referenceParts } from './reference-path';
 
 export type SaveKind = 'create_draft' | 'save_idea';
@@ -9,11 +9,15 @@ export type SaveKind = 'create_draft' | 'save_idea';
 const shared = new Set(['title', 'text']);
 
 function needsKind(reader: Step, id: string): boolean {
-	const paths = Object.values({ ...reader.inputs, ...reader.redo_when }).flatMap((value) =>
-		value.reference
-			? [value.reference]
-			: [...JSON.stringify(value.literal ?? '').matchAll(referenceTokens())].map(([, path]) => path)
-	);
+	const paths = Object.entries({ ...reader.inputs, ...reader.redo_when })
+		.filter(([key]) => !authoredCode(reader, key))
+		.flatMap(([, value]) =>
+			value.reference
+				? [value.reference]
+				: [...JSON.stringify(value.literal ?? '').matchAll(referenceTokens())].map(
+						([, path]) => path
+					)
+		);
 	return paths.some((path) => {
 		const [root, field] = referenceParts(path) ?? [];
 		return root === id && !shared.has(field ?? '');

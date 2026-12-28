@@ -62,6 +62,9 @@ describe('save idea', () => {
 		};
 		expect(canSwitchSave([draft()], draft())).toBe(true);
 		expect(canSwitchSave([draft(), approval], draft())).toBe(false);
+		const script = newStep('python');
+		script.inputs.code = { literal: `print('{{${draft().id}.id}}')` };
+		expect(canSwitchSave([draft(), script], draft())).toBe(true);
 		const copy = draft();
 		copy.inputs = { source_publication_id: { literal: 'post' }, source_revision: { literal: 1 } };
 		expect(canSwitchSave([copy], copy)).toBe(false);
