@@ -73,7 +73,8 @@ func (s *Service) List(ctx context.Context, actor workspaceaccess.ActorFacts, wo
 		return nil, err
 	}
 	records := []workflowRecord{}
-	if err := s.db.NewSelect().Model(&records).Where("workspace_id = ?", workspaceID).Order("updated_at DESC").Limit(maxWorkflows).Scan(ctx); err != nil {
+	if err := s.db.NewSelect().Model(&records).Where("workspace_id = ?", workspaceID).
+		Where("NOT EXISTS (SELECT 1 FROM comment_reply_defaults d WHERE d.workflow_id = workflow_record.id)").Order("updated_at DESC").Limit(maxWorkflows).Scan(ctx); err != nil {
 		return nil, err
 	}
 	lastRuns, err := s.lastLiveRuns(ctx, workspaceID)

@@ -7,6 +7,9 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { ProtectedIcon, ThemeIcon } from '@openpost/ui/themes/icons/index';
 	import ComposerRepostControl from '../composer-repost-control.svelte';
+	import CommentRepliesPanel from '#lib/comment-replies/panel.svelte';
+	import { showToast } from '#lib/toast.ts';
+	import { toUserMessage } from '#lib/errors.ts';
 	import type { Publication } from './composer-host';
 
 	interface Props {
@@ -47,6 +50,25 @@
 		copyingDraft = false
 	}: Props = $props();
 
+	let repliesFor = $state('');
+	let repliesOpen = $state(false);
+	let openingReplies = $state(false);
+
+	/** Reply settings belong to a saved post, so a new draft is saved first. */
+	async function openReplies() {
+		openingReplies = true;
+		try {
+			repliesFor = publicationId || (await prepareReview()).id;
+			open = false;
+			await tick();
+			repliesOpen = true;
+		} catch (cause) {
+			showToast(toUserMessage(cause, m.comment_replies_load_failed()), 'error');
+		} finally {
+			openingReplies = false;
+		}
+	}
+
 	async function openVersionHistory() {
 		open = false;
 		await tick();
@@ -81,6 +103,18 @@
 				disabled={!workspaceId || busy}
 				onChange={onRepostChange}
 			/>
+			{#if sourcePlatforms.includes('instagram')}
+				<Button
+					type="button"
+					variant="ghost"
+					class="-mx-3 justify-start gap-3 px-3"
+					disabled={busy || openingReplies}
+					onclick={openReplies}
+				>
+					<ThemeIcon role="inbox" class="size-4 text-muted-foreground" />
+					{m.comment_replies()}
+				</Button>
+			{/if}
 			{#if onOpenVersionHistory || onCopyAsDraft}
 				<div class="-mx-3 grid gap-0.5 border-t pt-2">
 					{#if onOpenVersionHistory}
@@ -119,3 +153,7 @@
 		</Panel.Body>
 	</Panel.Content>
 </Panel.Root>
+
+{#if repliesFor}
+	<CommentRepliesPanel bind:open={repliesOpen} {workspaceId} publicationId={repliesFor} />
+{/if}

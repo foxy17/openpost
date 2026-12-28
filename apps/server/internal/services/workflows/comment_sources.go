@@ -17,13 +17,17 @@ import (
 func (s *Service) commentItems(ctx context.Context, workspaceID string, source Source, since time.Time, record *workflowRecord) ([]SourceItem, error) {
 	var rows []models.EngagementItem
 	query := s.db.NewSelect().Model(&rows).Where("workspace_id = ? AND kind = ? AND is_ours = ? AND deleted_at IS NULL AND hidden = ?", workspaceID, "comment", false, false).
-		Where("social_account_id IN (?)", bun.List(source.AccountIDs)).
 		Where("remote_created_at IS NOT NULL").
 		Where("remote_created_at >= ?", since).
 		Where("created_at >= ?", since).
 		Where("NOT EXISTS (SELECT 1 FROM engagement_automation_optouts o WHERE o.social_account_id = engagement_item.social_account_id AND o.author_remote_id = engagement_item.author_remote_id)").
 		Where("NOT EXISTS (SELECT 1 FROM engagement_item_backfills b WHERE b.engagement_item_id = engagement_item.id)").
 		Limit(maxSourceItems)
+	if source.PostScope == scopeReplySettings {
+		query = whereRepliesOn(query)
+	} else {
+		query = query.Where("social_account_id IN (?)", bun.List(source.AccountIDs))
+	}
 	if record == nil {
 		query = query.Order("created_at DESC", "id DESC")
 	} else {
@@ -188,7 +192,7 @@ func commentCandidateMatches(ctx context.Context, db bun.IDB, candidate workflow
 }
 
 func commentCandidateMatchesEligible(ctx context.Context, db bun.IDB, candidate workflowRecord, source Source, item models.EngagementItem) (bool, error) {
-	if source.Kind != "comment_received" || !slices.Contains(source.AccountIDs, item.SocialAccountID) || candidate.SourceStartedAt == nil || item.RemoteCreatedAt.IsZero() || item.RemoteCreatedAt.Before(*candidate.SourceStartedAt) || item.CreatedAt.Before(*candidate.SourceStartedAt) {
+	if source.Kind != "comment_received" || (source.PostScope != scopeReplySettings && !slices.Contains(source.AccountIDs, item.SocialAccountID)) || candidate.SourceStartedAt == nil || item.RemoteCreatedAt.IsZero() || item.RemoteCreatedAt.Before(*candidate.SourceStartedAt) || item.CreatedAt.Before(*candidate.SourceStartedAt) {
 		return false, nil
 	}
 	if source.TopLevelOnly && item.ParentRemoteID != "" {
@@ -202,6 +206,9 @@ func commentCandidateMatchesEligible(ctx context.Context, db bun.IDB, candidate 
 }
 
 func commentPostMatches(ctx context.Context, db bun.IDB, source Source, item models.EngagementItem) (bool, error) {
+	if source.PostScope == scopeReplySettings {
+		return commentHasRepliesOn(ctx, db, item)
+	}
 	if len(source.RenditionIDs) == 0 && len(source.PostIDs) == 0 {
 		return true, nil
 	}

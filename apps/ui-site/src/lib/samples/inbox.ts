@@ -267,6 +267,17 @@ const conversation = (
 	...(!unread && { read_at: minutesAgo(minutes - 1) })
 });
 
+const replyDefaults: Schemas['CommentReplyOverview'] = {
+	available: true,
+	context: 'Answer like a friendly shop owner. Keep it short.',
+	daily_limit: 50,
+	delivery: 'review',
+	model: '',
+	new_posts: false,
+	recent_models: [],
+	server_model: 'gpt-5-mini'
+};
+
 export const conversations = [
 	conversation(
 		'Joana Lima',
@@ -347,6 +358,17 @@ export const inboxSamples: Samples = {
 	},
 	'/engagement/refresh': { post: { queued: accounts.length, status: 'queued' } },
 	'/engagement/triage': { get: { available: true, enabled: true } },
+	'/comment-replies/defaults': { get: replyDefaults },
+	'/publications/{publication_id}/comment-replies': {
+		get: {
+			enabled: true,
+			context: '',
+			context_mode: 'add',
+			model: '',
+			delivery: 'default',
+			defaults: replyDefaults
+		}
+	},
 	'/engagement/{item_id}': {
 		get: ({ params }) => {
 			const item = items.find(({ id }) => id === params.item_id)!;

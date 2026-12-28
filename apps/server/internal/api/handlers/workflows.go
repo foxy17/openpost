@@ -110,6 +110,7 @@ func (h *WorkflowHandler) RegisterRoutes(api huma.API) {
 		op.Middlewares = huma.Middlewares{middleware.RequestMetadataMiddleware(), middleware.AuthMiddleware(api, h.auth)}
 		return op
 	}
+	h.registerCommentReplyRoutes(api, operation)
 	huma.Register(api, operation("test-workflow-node", http.MethodPost, "/workflows/{id}/test-node", "Execute one data or tool node with supplied input data"), func(ctx context.Context, in *WorkflowNodeTestInput) (*WorkflowRunOutput, error) {
 		item, err := h.service.TestNode(ctx, workspaceActor(ctx, middleware.GetUserID(ctx)), in.WorkspaceID, in.ID, in.Body)
 		return &WorkflowRunOutput{Body: item}, workflowHTTPError(err)

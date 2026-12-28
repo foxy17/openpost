@@ -25,6 +25,7 @@
 	import { showToast } from '#lib/toast.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import CommentTriageSettings from './CommentTriageSettings.svelte';
+	import CommentReplySettings from './CommentReplySettings.svelte';
 	import TimezoneSelect from '#lib/components/timezone-select.svelte';
 
 	let {
@@ -292,6 +293,7 @@
 	{#if isAdmin && workspaceCtx.currentWorkspace}
 		{#key workspaceCtx.currentWorkspace.id}
 			<CommentTriageSettings workspaceId={workspaceCtx.currentWorkspace.id} />
+			<CommentReplySettings workspaceId={workspaceCtx.currentWorkspace.id} />
 		{/key}
 	{/if}
 	<SettingGroup id="link-domains">

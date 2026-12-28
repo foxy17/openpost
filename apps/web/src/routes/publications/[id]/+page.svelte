@@ -56,6 +56,7 @@
 	import PostComments from './post-comments.svelte';
 	import PostDestinations from './post-destinations.svelte';
 	import PostGrowth from './post-growth.svelte';
+	import CommentReplies from '#lib/comment-replies/post-section.svelte';
 	import PostPreview from './post-preview.svelte';
 	import {
 		loadPublicationForWorkspace,
@@ -113,6 +114,10 @@
 		enabled: Boolean(publicationWorkspaceId) && !isConfinedApprover(workspaceCtx.currentWorkspace)
 	}));
 	const canEdit = $derived(Boolean(workspaceCtx.currentWorkspace?.can_edit));
+	const canManageReplies = $derived(
+		workspaceCtx.currentWorkspace?.role === 'admin' &&
+			publication?.renditions?.some(({ platform }) => platform === 'instagram')
+	);
 	type Rendition = NonNullable<Publication['renditions']>[number];
 	function renditionAccount(rendition: Rendition) {
 		return accountsQuery.data?.find((account) => account.id === rendition.social_account_id);
@@ -658,6 +663,12 @@
 										workspaceId={publication.workspace_id}
 										publicationId={publication.id}
 									/>
+									{#if canManageReplies}
+										<CommentReplies
+											workspaceId={publication.workspace_id}
+											publicationId={publication.id}
+										/>
+									{/if}
 								{/key}
 							{/if}
 						</div>

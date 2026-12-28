@@ -39,6 +39,8 @@ fi
 for path in \
   apps/server/internal/services/workflows/step_options_test.go \
   apps/server/internal/services/workflows/python_test.go \
+  apps/server/internal/services/workflows/comment_reply_test.go \
+  apps/web/src/lib/comment-replies/panel.svelte.test.ts \
   apps/server/cmd/openpost-python-runner/runner_linux_test.go \
   apps/server/internal/platform/instagram_poll_test.go \
   apps/server/internal/platform/instagram_reel_insights_test.go \

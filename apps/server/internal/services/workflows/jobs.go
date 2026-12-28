@@ -152,6 +152,9 @@ func (s *Service) poll(ctx context.Context, id string) error {
 	if def.Source.Kind == "manual" {
 		return s.pollError(ctx, record, leaseUntil, nil)
 	}
+	if def, err = s.withReplyLimit(ctx, record, def); err != nil {
+		return err
+	}
 	items, nextPage, err := s.readPolledSource(ctx, record, def.Source)
 
 	if err != nil {
@@ -230,11 +233,11 @@ func (s *Service) commitSourcePoll(ctx context.Context, record workflowRecord, d
 				continue
 			}
 
-			source, err := json.Marshal(item)
+			runDefinition, source, err := sourceRun(ctx, tx, record.WorkspaceID, def, item)
 			if err != nil {
 				return err
 			}
-			if _, err := createRun(ctx, tx, record, def, authority, ModeLive, string(source), runSeed{}); err != nil {
+			if _, err := createRun(ctx, tx, record, runDefinition, authority, ModeLive, string(source), runSeed{}); err != nil {
 				return err
 			}
 			active++
