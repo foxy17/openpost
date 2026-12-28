@@ -177,6 +177,11 @@ func (s *Service) CommentReplyPost(ctx context.Context, actor workspaceaccess.Ac
 		settings = CommentReplySettings{Context: record.Context, ContextMode: record.ContextMode, Model: record.Model, Delivery: record.Delivery}
 	}
 	settings.Enabled = repliesSince(defaults, record, publication.CreatedAt) != nil
+	if settings.Enabled && overview.Problem == "" {
+		if overview.Problem, err = s.replyPostProblem(ctx, actor, workspaceID, publicationID); err != nil {
+			return CommentReplyPost{}, err
+		}
+	}
 	return CommentReplyPost{CommentReplySettings: settings, Defaults: overview}, nil
 }
 
@@ -274,6 +279,23 @@ func (s *Service) checkReplyPost(ctx context.Context, authority workspaceaccess.
 	return s.checkReplyAccounts(ctx, authority, accounts)
 }
 
+// replyPostProblem says why this post's own account cannot reply. Only people
+// who may fix the account see it.
+func (s *Service) replyPostProblem(ctx context.Context, actor workspaceaccess.ActorFacts, workspaceID, publicationID string) (string, error) {
+	authority, err := s.authorize(ctx, actor, workspaceID, workspaceaccess.LevelAdminister)
+	if errors.Is(err, ErrAccess) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	err = s.checkReplyPost(ctx, authority, publicationID)
+	if errors.Is(err, ErrInvalid) {
+		return err.Error(), nil
+	}
+	return "", err
+}
+
 func (s *Service) checkReplyAccounts(ctx context.Context, authority workspaceaccess.StoredAuthority, accounts []string) error {
 	validator, ok := s.actions.(CommentSourceValidator)
 	if !ok {
@@ -298,7 +320,22 @@ func (s *Service) replyOverview(ctx context.Context, defaults commentReplyDefaul
 		return CommentReplyOverview{}, err
 	}
 	overview.Problem = workflow.SourceError
-	return overview, nil
+	if overview.Problem == "" {
+		overview.Problem, err = s.lastReplyFailure(ctx, workflow.ID)
+	}
+	return overview, err
+}
+
+// lastReplyFailure says why the newest reply failed. These runs are not listed
+// anywhere else. A later reply that works clears it.
+func (s *Service) lastReplyFailure(ctx context.Context, workflowID string) (string, error) {
+	var run runRecord
+	err := s.db.NewSelect().Model(&run).Column("state", "error").Where("workflow_id = ? AND mode = ?", workflowID, ModeLive).
+		Order("created_at DESC", "id DESC").Limit(1).Scan(ctx)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && run.State != StateFailed) {
+		return "", nil
+	}
+	return run.Error, err
 }
 
 // storeReplyDefaults saves the defaults and their automation. The automation

@@ -17,6 +17,7 @@ import (
 type replyWriter struct {
 	text     string
 	models   []string
+	err      error
 	requests []ai.GenerateRequest
 }
 
@@ -29,7 +30,7 @@ func (w *replyWriter) ListModels(context.Context) ([]string, error) {
 
 func (w *replyWriter) Generate(_ context.Context, request ai.GenerateRequest) (ai.GenerateResult, error) {
 	w.requests = append(w.requests, request)
-	return ai.GenerateResult{Text: w.text, Model: request.Model}, nil
+	return ai.GenerateResult{Text: w.text, Model: request.Model}, w.err
 }
 
 type replyFixture struct {
@@ -38,6 +39,7 @@ type replyFixture struct {
 	actor   workspaceaccess.ActorFacts
 	writer  *replyWriter
 	effects []EffectRequest
+	mayFail bool
 }
 
 func newReplyFixture(t *testing.T) *replyFixture {
@@ -105,7 +107,9 @@ func (f *replyFixture) answer() []Run {
 			run, err = f.GetRun(f.t.Context(), f.actor, "ws", run.ID)
 			require.NoError(f.t, err)
 		}
-		require.Empty(f.t, run.Error)
+		if !f.mayFail {
+			require.Empty(f.t, run.Error)
+		}
 		runs[i] = run
 	}
 	return runs
@@ -348,4 +352,70 @@ func TestCommentReplySettingsRefuseWhatCannotWork(t *testing.T) {
 	f.SetAILimits(false, 0)
 	_, err = f.SaveCommentReplyPost(t.Context(), f.actor, "ws", "train", valid)
 	require.ErrorIs(t, err, ErrInvalid, "replies need an AI provider")
+}
+
+// accountGate lets a test disconnect accounts.
+type accountGate struct {
+	Actions
+	closed map[string]bool
+}
+
+func (g accountGate) ValidateCommentSource(_ context.Context, _ workspaceaccess.StoredAuthority, source Source, _ []Step) error {
+	for _, id := range source.AccountIDs {
+		if g.closed[id] {
+			return errors.New("reconnect the account")
+		}
+	}
+	return nil
+}
+
+func TestADisconnectedAccountDoesNotHoldUpTheOthers(t *testing.T) {
+	t.Parallel()
+	f := newReplyFixture(t)
+	gate := accountGate{Actions: f.actions, closed: map[string]bool{}}
+	f.SetActions(gate)
+	f.post("train")
+	f.insert(&models.SocialAccount{ID: "ig2", WorkspaceID: "ws", Platform: "instagram", AccountID: "second", AccessTokenEnc: []byte("x"), CreatedAt: time.Now()})
+	f.insert(&models.Publication{ID: "other", WorkspaceID: "ws", CreatedByID: f.actor.UserID, Title: "Other", Status: "published"})
+	f.insert(&models.Rendition{ID: "other-ig", PublicationID: "other", SocialAccountID: "ig2", TargetKey: "ig2", Platform: "instagram", Profile: "short_video", Status: "published", ExternalID: "other-remote"})
+	f.save("train", CommentReplySettings{Enabled: true})
+	f.save("other", CommentReplySettings{Enabled: true})
+	later := time.Now().Add(time.Minute)
+	f.comment("one", "train", "Roof", later)
+	f.insert(&models.EngagementItem{ID: "two", WorkspaceID: "ws", SocialAccountID: "ig2", RenditionID: "other-ig", Platform: "instagram", Kind: "comment", RemoteID: "two", Body: "Door", CanReply: true, RemoteCreatedAt: later, CreatedAt: later, LastSeenAt: later})
+	problem := func(post string) string {
+		settings, err := f.CommentReplyPost(t.Context(), f.actor, "ws", post)
+		require.NoError(t, err)
+		return settings.Defaults.Problem
+	}
+
+	gate.closed["ig"] = true
+	require.Len(t, f.answer(), 1)
+	require.Contains(t, problem("train"), "reconnect the account")
+	require.Empty(t, problem("other"))
+
+	gate.closed["ig"] = false
+	require.Len(t, f.answer(), 2, "the waiting comment is answered after reconnecting")
+	require.Empty(t, problem("train"))
+}
+
+func TestAFailedReplyShowsWhy(t *testing.T) {
+	t.Parallel()
+	f := newReplyFixture(t)
+	f.post("train")
+	f.save("train", CommentReplySettings{Enabled: true})
+	f.comment("one", "train", "Roof", time.Now().Add(time.Minute))
+	f.mayFail, f.writer.err = true, errors.New("the AI service is down")
+	f.answer()
+	overview, err := f.CommentReplyDefaults(t.Context(), f.actor, "ws")
+	require.NoError(t, err)
+	require.NotEmpty(t, overview.Problem)
+	require.Empty(t, f.effects)
+
+	f.writer.err = nil
+	f.comment("two", "train", "Door", time.Now().Add(time.Minute))
+	f.answer()
+	overview, err = f.CommentReplyDefaults(t.Context(), f.actor, "ws")
+	require.NoError(t, err)
+	require.Empty(t, overview.Problem)
 }

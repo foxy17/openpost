@@ -152,15 +152,15 @@ func (s *Service) poll(ctx context.Context, id string) error {
 	if def.Source.Kind == "manual" {
 		return s.pollError(ctx, record, leaseUntil, nil)
 	}
+	if def.Source.PostScope == scopeReplySettings {
+		if def.Source.AccountIDs, err = s.readyReplyAccounts(ctx, authority); err != nil {
+			return s.pollError(ctx, record, leaseUntil, err)
+		}
+	}
 	items, nextPage, err := s.readPolledSource(ctx, record, def.Source)
 
 	if err != nil {
 		return s.pollError(ctx, record, leaseUntil, err)
-	}
-	if def.Source.PostScope == scopeReplySettings {
-		if items, err = s.readyReplyItems(ctx, authority, items); err != nil {
-			return s.pollError(ctx, record, leaseUntil, err)
-		}
 	}
 	err = s.commitSourcePoll(ctx, record, def, authority, leaseUntil, items, nextPage)
 	if errors.Is(err, ErrInvalid) {

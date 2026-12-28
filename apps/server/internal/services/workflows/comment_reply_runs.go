@@ -101,28 +101,29 @@ func replySettingsAnswer(ctx context.Context, db bun.IDB, current workflowRecord
 	return mode == commentreplies.Review || mode == commentreplies.Automatic, err
 }
 
-// readyReplyItems leaves comments unread while they cannot be answered, so an
-// outage uses up neither the comment nor the daily limit.
-func (s *Service) readyReplyItems(ctx context.Context, authority workspaceaccess.StoredAuthority, items []SourceItem) ([]SourceItem, error) {
+// readyReplyAccounts names the Instagram accounts that can reply now. Comments
+// of the others stay unread, so an outage uses up neither the comment nor the
+// daily limit, and one disconnected account never holds up the rest.
+func (s *Service) readyReplyAccounts(ctx context.Context, authority workspaceaccess.StoredAuthority) ([]string, error) {
 	if !s.repliesAvailable() {
 		return nil, invalid("comment replies are paused until an AI provider is set up")
 	}
-	problems := map[string]error{}
-	ready := make([]SourceItem, 0, len(items))
-	for _, item := range items {
-		problem, checked := problems[item.AccountID]
-		if !checked {
-			problem = s.checkReplyAccounts(ctx, authority, []string{item.AccountID})
-			problems[item.AccountID] = problem
+	accounts := []string{}
+	if err := s.db.NewSelect().Model((*models.SocialAccount)(nil)).Column("id").
+		Where("workspace_id = ? AND platform = 'instagram' AND is_active", authority.WorkspaceID).Order("id").Scan(ctx, &accounts); err != nil {
+		return nil, err
+	}
+	ready := make([]string, 0, len(accounts))
+	problem := invalid("connect an Instagram account to answer comments")
+	for _, account := range accounts {
+		if err := s.checkReplyAccounts(ctx, authority, []string{account}); err != nil {
+			problem = err
+			continue
 		}
-		if problem == nil {
-			ready = append(ready, item)
-		}
+		ready = append(ready, account)
 	}
 	if len(ready) == 0 {
-		for _, problem := range problems {
-			return nil, problem
-		}
+		return nil, problem
 	}
 	return ready, nil
 }

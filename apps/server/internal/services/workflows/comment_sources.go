@@ -23,11 +23,10 @@ func (s *Service) commentItems(ctx context.Context, workspaceID string, source S
 		Where("created_at >= ?", since).
 		Where("NOT EXISTS (SELECT 1 FROM engagement_automation_optouts o WHERE o.social_account_id = engagement_item.social_account_id AND o.author_remote_id = engagement_item.author_remote_id)").
 		Where("NOT EXISTS (SELECT 1 FROM engagement_item_backfills b WHERE b.engagement_item_id = engagement_item.id)").
+		Where("social_account_id IN (?)", bun.List(source.AccountIDs)).
 		Limit(maxSourceItems)
 	if source.PostScope == scopeReplySettings {
 		query = commentreplies.WhereOn(query)
-	} else {
-		query = query.Where("social_account_id IN (?)", bun.List(source.AccountIDs))
 	}
 	if record == nil {
 		query = query.Order("created_at DESC", "id DESC")
