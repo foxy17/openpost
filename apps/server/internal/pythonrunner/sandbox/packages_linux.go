@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -110,7 +112,8 @@ func (r *Runner) ensure(ctx context.Context, packages []pythonrunner.Package) (s
 		return "", err
 	}
 	if _, err := r.pip(ctx, "--no-deps", "--require-hashes", "--target", staging, "-r", requirements); err != nil {
-		return "", errors.Join(err, sweep(installerUID, staging))
+		r.clean(staging)
+		return "", err
 	}
 	return folder, os.Rename(staging, folder)
 }
@@ -128,16 +131,21 @@ func (r *Runner) Remove(ctx context.Context, packages []pythonrunner.Package) er
 		return err
 	}
 	defer r.unlockInstaller()
-	folder := r.folder(packages)
-	if !exists(folder) {
-		return nil
+	if !r.scripts.TryLock() {
+		return refuse("a Python script is running; try again when it has finished")
 	}
+	defer r.scripts.Unlock()
 	// Out of the way first, so stopping halfway cannot leave a broken folder.
 	removing := filepath.Join(r.packages, "removing")
 	if err := removeFolder(removing, installerUID); err != nil {
 		return err
 	}
-	return errors.Join(os.Rename(folder, removing), removeFolder(removing, installerUID))
+	if err := os.Rename(r.folder(packages), removing); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return removeFolder(removing, installerUID)
 }
 
 // folder depends on the Python version, because some wheels only fit one.
@@ -161,19 +169,27 @@ func (r *Runner) lockInstaller(ctx context.Context) error {
 
 func (r *Runner) unlockInstaller() { <-r.installer }
 
+// clean ends what the installer left. Its folders are emptied again before use,
+// so a problem here does not change the answer.
+func (r *Runner) clean(folder string) {
+	if err := sweep(installerUID, folder); err != nil {
+		log.Printf("clean up after an installation: %v", err)
+	}
+}
+
 // pip runs one installer command. The caller holds the installer lock.
-func (r *Runner) pip(ctx context.Context, args ...string) (_ []byte, err error) {
+func (r *Runner) pip(ctx context.Context, args ...string) ([]byte, error) {
 	home := filepath.Join(r.packages, "pip")
 	if err := makeFolder(home, installerUID, 0o700); err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, sweep(installerUID, home)) }()
+	defer r.clean(home)
 	args = append([]string{"-I", "-m", "pip", "install", "--quiet", "--isolated", "--no-input", "--no-cache-dir", "--disable-pip-version-check", "--only-binary=:all:"}, args...)
 	var output bytes.Buffer
 	problems := &tail{limit: 2000}
 	cmd := command(ctx, installerUID, home, r.python, args...)
 	cmd.Stdout, cmd.Stderr = &output, problems
-	err = cmd.Run()
+	err := cmd.Run()
 	if ctx.Err() != nil {
 		return nil, refuse("the installation took too long; try again")
 	}
@@ -187,6 +203,9 @@ func (r *Runner) pip(ctx context.Context, args ...string) (_ []byte, err error) 
 func pipReason(output string) string {
 	for line := range strings.Lines(output) {
 		line = strings.TrimSpace(line)
+		if strings.Contains(line, "DO NOT MATCH THE HASHES") {
+			return "PyPI now offers different files for this package; check it again."
+		}
 		if strings.Contains(line, "No matching distribution found") {
 			return "PyPI has no ready-made wheel for this package and version. Packages that must be built during installation are not supported."
 		}

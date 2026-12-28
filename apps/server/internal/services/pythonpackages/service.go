@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -153,28 +154,30 @@ func activate(ctx context.Context, tx bun.Tx, name, version string) error {
 }
 
 // Remove forgets one version. used says whether a workflow imports the package.
+// The rows stay locked until the files are gone, so nobody can switch to this
+// version meanwhile, and a refusal by the runner keeps it.
 func (s *Service) Remove(ctx context.Context, name, version string, used bool) error {
-	versions := []packageRecord{}
-	if err := s.db.NewSelect().Model(&versions).Where("name = ?", name).Scan(ctx); err != nil {
-		return err
-	}
-	for _, record := range versions {
-		if record.Version != version {
-			continue
+	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		versions := []packageRecord{}
+		if err := tx.NewSelect().Model(&versions).Where("name = ?", name).Order("version").For("UPDATE").Scan(ctx); err != nil {
+			return err
 		}
+		index := slices.IndexFunc(versions, func(record packageRecord) bool { return record.Version == version })
+		if index < 0 {
+			return ErrNotFound
+		}
+		record := versions[index]
 		if record.Active && len(versions) > 1 {
 			return ErrActive
 		}
 		if record.Active && used {
 			return ErrUsed
 		}
-		if err := s.runner.Remove(ctx, record.Files); err != nil {
+		if _, err := tx.NewDelete().Model(&record).WherePK().Exec(ctx); err != nil {
 			return err
 		}
-		_, err := s.db.NewDelete().Model(&record).WherePK().Exec(ctx)
-		return err
-	}
-	return ErrNotFound
+		return s.runner.Remove(ctx, record.Files)
+	})
 }
 
 // Run executes a script with the active version of each named package.

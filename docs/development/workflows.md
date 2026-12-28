@@ -116,7 +116,7 @@ Migration 175 adds reply receipts, private-recipient uniqueness, opt-outs and ta
 
 A `python` step sends its script to a separate container over a unix socket. `pythonrunner/` holds the protocol and client, `pythonrunner/sandbox/` the container's side, and `pythonpackages/` the installed versions. The code, packages and timeout must be authored; run data only arrives as `input`.
 
-The runner starts each script as an unprivileged user with no environment, its own work folder and resource limits, then kills that user's processes and deletes the folder. The runner has no route out. Scripts reach the internet through `python-proxy`, which tunnels to port 443 and refuses private addresses with `netguard`. `cmd/openpost-python-runner/runner_linux_test.go` tries to get past each of these from inside the real container; run it with `scripts/smoke-python-runner.sh`.
+The runner starts each script as an unprivileged user with its own work folder, a minimal environment that holds nothing from OpenPost, and resource limits, then kills that user's processes and deletes the folder. The runner has no route out. Scripts reach the internet through `python-proxy`, which tunnels to port 443 and refuses private addresses with `netguard`. `cmd/openpost-python-runner/runner_linux_test.go` tries to get past each of these from inside the real container; run it with `scripts/smoke-python-runner.sh`.
 
 An administrator checks a package first and installs exactly the checked files: wheels only, pinned by hash in `python_packages`. Runs carry those pins, so a lost package volume refills itself. Each package has its own folder. A step that combines packages needing different versions of the same dependency stops with an explanation.
 

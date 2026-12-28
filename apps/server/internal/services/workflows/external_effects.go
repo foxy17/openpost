@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/openpost/backend/internal/ai"
+	"github.com/openpost/backend/internal/database"
 	"github.com/openpost/backend/internal/services/organizationguard"
 	"github.com/openpost/backend/internal/services/workspaceaccess"
 	"github.com/uptrace/bun"
@@ -108,7 +109,7 @@ func (s *Service) externalEffect(ctx context.Context, record runRecord, step Ste
 	if encodeErr != nil {
 		return nil, encodeErr
 	}
-	_, saveErr := s.db.NewUpdate().Model(&effect).Set("state = ?, output_json = ?, updated_at = ?", state, string(encoded), time.Now().UTC()).WherePK().Exec(ctx)
+	_, saveErr := s.db.NewUpdate().Model(&effect).Set("state = ?, output_json = ?, updated_at = ?", state, string(database.StripJSONNUL(encoded)), time.Now().UTC()).WherePK().Exec(ctx)
 	if saveErr != nil {
 		return nil, saveErr
 	}

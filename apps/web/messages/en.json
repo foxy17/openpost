@@ -6651,7 +6651,7 @@
 	"workflows_rss_filter_help": "AI skips off-topic articles. You choose the topic.",
 	"workflows_release_filter": "Announce releases that matter",
 	"workflows_release_filter_help": "Drafts a post for big changes and skips routine patches.",
-	"workflows_route_review_only": "Use reviewed replies in the fallback branch. Automatic sends, scheduling and HTTP requests are unavailable.",
+	"workflows_route_review_only": "Use reviewed replies in the fallback branch. Automatic sends, scheduling, HTTP requests and Python are unavailable.",
 	"workflows_route_has_steps": "Remove or move the steps on this branch first.",
 	"workflows_route_count": "{count} routes",
 	"workflows_ai_decision": "AI decision",

@@ -51,16 +51,21 @@ func TestScriptGetsInputAndReturnsJSON(t *testing.T) {
 
 func TestScriptErrorsNameTheLine(t *testing.T) {
 	for name, test := range map[string]struct{ code, reason string }{
-		"error":     {"def run(input):\n    x = 1\n    return input['nope']", "KeyError: 'nope' (line 3)"},
-		"syntax":    {"def run(input:\n", "SyntaxError"},
-		"no run":    {"x = 1", "Define a function named run(input)"},
-		"not json":  {"def run(input):\n    return {1, 2}", "TypeError"},
-		"nan":       {"def run(input):\n    return float('nan')", "ValueError"},
-		"exit":      {"import sys\ndef run(input):\n    sys.exit(3)", "SystemExit: 3 (line 3)"},
-		"hard exit": {"import os\ndef run(input):\n    os._exit(0)", "stopped without a result"},
+		"error":       {"def run(input):\n    x = 1\n    return input['nope']", "KeyError: 'nope' (line 3)"},
+		"syntax":      {"def run(input:\n", "SyntaxError"},
+		"no run":      {"x = 1", "Define a function named run(input)"},
+		"not json":    {"def run(input):\n    return {1, 2}", "TypeError"},
+		"nan":         {"def run(input):\n    return float('nan')", "ValueError"},
+		"exit":        {"import sys\ndef run(input):\n    sys.exit(3)", "SystemExit: 3 (line 3)"},
+		"huge number": {"def run(input):\n    return 1", "ValueError"},
+		"hard exit":   {"import os\ndef run(input):\n    os._exit(0)", "stopped without a result"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			require.Contains(t, runScript(t, test.code, map[string]any{}).Error, test.reason)
+			input := any(map[string]any{})
+			if name == "huge number" {
+				input = json.RawMessage(strings.Repeat("9", 5000))
+			}
+			require.Contains(t, runScript(t, test.code, input).Error, test.reason)
 		})
 	}
 }
@@ -170,7 +175,46 @@ func TestCancelledScriptStops(t *testing.T) {
 		cancel()
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 	}
+	// Both slots are free again long before those scripts would have ended.
+	started := time.Now()
 	requireResult(t, "1", runScript(t, "def run(input):\n    return 1", nil))
+	require.Less(t, time.Since(started), 5*time.Second)
+}
+
+func TestScriptsCannotLeaveMessagesForLaterOnes(t *testing.T) {
+	probe := `
+import ctypes, multiprocessing.shared_memory as shared, os
+libc = ctypes.CDLL(None, use_errno=True)
+def posix():
+    shared.SharedMemory(name="left", create=True, size=64)
+def attempt(action):
+    try: return "blocked" if action() == -1 else "worked"
+    except Exception: return "blocked"
+def run(input):
+    writable = [p for p in ("/dev/shm", "/dev/mqueue", "/tmp", "/var/tmp", "/run/lock") if attempt(lambda: open(p + "/left", "w").close()) == "worked"]
+    return {
+        "writable": writable,
+        "outcomes": [attempt(posix), attempt(lambda: libc.shmget(77, 64, 0o1666)), attempt(lambda: libc.msgget(77, 0o1666)),
+                     attempt(lambda: libc.semget(77, 1, 0o1666)), attempt(lambda: libc.mq_open(b"/left", 0o102, 0o666, None))],
+    }`
+	requireResult(t, `{"writable":[],"outcomes":["blocked","blocked","blocked","blocked","blocked"]}`, runScript(t, probe, nil))
+}
+
+func TestPackagesStayWhileAScriptRuns(t *testing.T) {
+	client := runner(t)
+	packages, err := client.Check(t.Context(), "idna")
+	require.NoError(t, err)
+	require.NoError(t, client.Install(t.Context(), packages))
+	var group sync.WaitGroup
+	group.Go(func() {
+		result := runScript(t, "import time\ndef run(input):\n    time.sleep(3)\n    import idna\n    return 1", nil, packages)
+		require.Empty(t, result.Error)
+	})
+	time.Sleep(time.Second)
+	require.ErrorContains(t, client.Remove(t.Context(), packages), "script is running")
+	group.Wait()
+	require.NoError(t, client.Remove(t.Context(), packages))
+	require.NoError(t, client.Remove(t.Context(), packages), "removing what is gone is fine")
 }
 
 func TestPackages(t *testing.T) {
@@ -191,7 +235,7 @@ func TestPackages(t *testing.T) {
 
 	changed := append([]pythonrunner.Package{}, packages...)
 	changed[0].SHA256 = strings.Repeat("0", 64)
-	require.Error(t, client.Install(t.Context(), changed))
+	require.ErrorContains(t, client.Install(t.Context(), changed), "different files")
 
 	for _, requirement := range []string{"--index-url=https://example.com", "https://example.com/x.whl", "../x", "x y", ""} {
 		_, err := client.Check(t.Context(), requirement)

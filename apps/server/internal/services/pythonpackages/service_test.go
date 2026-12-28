@@ -14,6 +14,7 @@ import (
 type fakeRunner struct {
 	files   map[string][]pythonrunner.Package
 	removed []string
+	remove  func() error
 	ran     pythonrunner.RunRequest
 	down    bool
 }
@@ -30,6 +31,11 @@ func (f *fakeRunner) Check(_ context.Context, requirement string) ([]pythonrunne
 }
 func (f *fakeRunner) Install(context.Context, []pythonrunner.Package) error { return nil }
 func (f *fakeRunner) Remove(_ context.Context, files []pythonrunner.Package) error {
+	if f.remove != nil {
+		if err := f.remove(); err != nil {
+			return err
+		}
+	}
 	f.removed = append(f.removed, files[0].Version)
 	return nil
 }
@@ -108,6 +114,40 @@ func TestVersionsCanBeSwitchedAndRemoved(t *testing.T) {
 	require.NoError(t, s.Remove(t.Context(), "ytscrape", "2.1.0", false))
 	require.ErrorIs(t, s.Remove(t.Context(), "ytscrape", "2.1.0", false), ErrNotFound)
 	require.Equal(t, []string{"2.2.0", "2.1.0"}, runner.removed)
+}
+
+func TestNobodyCanSwitchToAVersionBeingRemoved(t *testing.T) {
+	t.Parallel()
+	s, runner := newService(t)
+	install(t, s, "ytscrape==2.1.0")
+	install(t, s, "ytscrape==2.2.0")
+	switched := make(chan error, 1)
+	runner.remove = func() error {
+		go func() { switched <- s.Activate(context.WithoutCancel(t.Context()), "ytscrape", "2.1.0") }()
+		select {
+		case err := <-switched:
+			t.Errorf("switched during the removal: %v", err)
+		case <-time.After(300 * time.Millisecond):
+		}
+		return nil
+	}
+	require.NoError(t, s.Remove(t.Context(), "ytscrape", "2.1.0", false))
+	require.ErrorIs(t, <-switched, ErrNotFound)
+	status, err := s.Status(t.Context())
+	require.NoError(t, err)
+	require.Len(t, status.Packages, 1)
+	require.True(t, status.Packages[0].Active)
+}
+
+func TestARefusedRemovalKeepsThePackage(t *testing.T) {
+	t.Parallel()
+	s, runner := newService(t)
+	install(t, s, "ytscrape==2.2.0")
+	runner.remove = func() error { return &pythonrunner.RefusedError{Reason: "a script is running"} }
+	require.ErrorContains(t, s.Remove(t.Context(), "ytscrape", "2.2.0", false), "running")
+	status, err := s.Status(t.Context())
+	require.NoError(t, err)
+	require.Len(t, status.Packages, 1)
 }
 
 func TestRunNeedsInstalledPackagesThatFitTogether(t *testing.T) {

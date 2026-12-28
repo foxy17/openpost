@@ -34,6 +34,15 @@ describe('python step', () => {
 		expect(duplicateStep(start.steps![0]).inputs!.code.literal).toBe(code);
 	});
 
+	it('is refused where a router is unsure', () => {
+		const router = newStep('ai_router');
+		const fallback = newStep('python');
+		router.fallback = 'fallback_branch';
+		router.fallback_steps = [fallback];
+		const found = workflowIssues({ schema: 1, source: { kind: 'manual' }, steps: [router] });
+		expect(found.map((issue) => issue.node)).toContain(fallback.id);
+	});
+
 	it('says when the server or a package is missing', () => {
 		const python: PythonStatus = {
 			available: true,

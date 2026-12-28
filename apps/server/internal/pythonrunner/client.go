@@ -15,6 +15,7 @@ import (
 const (
 	infoTimeout    = 3 * time.Second
 	installTimeout = 5 * time.Minute
+	removeTimeout  = 30 * time.Second
 	// maxResponseBytes leaves room for JSON escapes around a full result and log.
 	maxResponseBytes = 2 * (MaxDataBytes + MaxLogBytes)
 )
@@ -67,7 +68,7 @@ func (c *Client) Install(ctx context.Context, packages []Package) error {
 }
 
 func (c *Client) Remove(ctx context.Context, packages []Package) error {
-	ctx, cancel := context.WithTimeout(ctx, installTimeout)
+	ctx, cancel := context.WithTimeout(ctx, removeTimeout)
 	defer cancel()
 	return c.call(ctx, http.MethodPost, "/v1/remove", PackagesRequest{Packages: packages}, nil)
 }

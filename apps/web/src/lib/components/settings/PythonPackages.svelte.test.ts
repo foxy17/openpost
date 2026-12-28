@@ -1,4 +1,5 @@
 import { QueryClientProvider } from '@tanstack/svelte-query';
+import { workflowQueryKeys } from '@openpost/query-catalog';
 import { afterEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { cleanup, render } from 'vitest-browser-svelte';
@@ -40,7 +41,8 @@ const latest = { ...old, version: '2.2.0', needs: ['requests 2.34'] };
 
 it('shows what a package brings before installing it, then switches back', async () => {
 	await page.viewport(390, 844);
-	show({ available: true, python: '3.12.16', packages: [old] });
+	const start: Status = { available: true, python: '3.12.16', packages: [old] };
+	show(start);
 	const post = vi
 		.spyOn(client, 'POST')
 		.mockResolvedValueOnce(
@@ -53,10 +55,14 @@ it('shows what a package brings before installing it, then switches back', async
 	await page.getByRole('button', { name: 'Check', exact: true }).click();
 	await expect.element(page.getByText('Also installs requests 2.34')).toBeVisible();
 	expect(post).toHaveBeenCalledTimes(1);
+	queryClient.setQueryData(workflowQueryKeys.python('studio'), start);
 	await page.getByRole('button', { name: 'Install ytscrape 2.2.0' }).click();
 	expect(post).toHaveBeenLastCalledWith('/admin/python-packages', {
 		body: { requirement: 'ytscrape==2.2.0', digest: 'abc' }
 	});
+	await expect
+		.poll(() => queryClient.getQueryState(workflowQueryKeys.python('studio'))?.isInvalidated)
+		.toBe(true);
 	const put = vi
 		.spyOn(client, 'PUT')
 		.mockResolvedValue(answer({ available: true, packages: [old] }));

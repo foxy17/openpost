@@ -122,25 +122,35 @@ func (s *Service) runPython(ctx context.Context, inputs map[string]any) (map[str
 	return output, nil
 }
 
-// PythonPackageUsed reports whether any workflow has a step that imports a package.
+// PythonPackageUsed reports whether a workflow, or a run that has not finished,
+// has a step that imports a package.
 func PythonPackageUsed(ctx context.Context, db bun.IDB, name string) (bool, error) {
-	records := []workflowRecord{}
-	if err := db.NewSelect().Model(&records).Column("draft_json", "published_json").Scan(ctx); err != nil {
+	var workflows []workflowRecord
+	if err := db.NewSelect().Model(&workflows).Column("draft_json", "published_json").Scan(ctx); err != nil {
 		return false, err
+	}
+	var runs []runRecord
+	if err := db.NewSelect().Model(&runs).Column("definition_json").Where("state IN (?)", bun.List(activeRunStates)).Scan(ctx); err != nil {
+		return false, err
+	}
+	definitions := make([]string, 0, 2*len(workflows)+len(runs))
+	for _, record := range workflows {
+		definitions = append(definitions, record.DraftJSON, record.PublishedJSON)
+	}
+	for _, run := range runs {
+		definitions = append(definitions, run.DefinitionJSON)
 	}
 	imports := func(step Step) bool {
 		packages, _ := step.Inputs[stepOptionPackages].Literal.([]any)
 		return isPython(step) && slices.Contains(packages, any(name))
 	}
-	for _, record := range records {
-		for _, saved := range []string{record.DraftJSON, record.PublishedJSON} {
-			var definition Definition
-			if err := json.Unmarshal([]byte(saved), &definition); err != nil {
-				return false, err
-			}
-			if findStep(definition.Steps, imports) != nil {
-				return true, nil
-			}
+	for _, encoded := range definitions {
+		var definition Definition
+		if err := json.Unmarshal([]byte(encoded), &definition); err != nil {
+			return false, err
+		}
+		if findStep(definition.Steps, imports) != nil {
+			return true, nil
 		}
 	}
 	return false, nil

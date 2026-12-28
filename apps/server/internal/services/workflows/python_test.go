@@ -78,6 +78,26 @@ func TestPythonStepFailureKeepsItsLogs(t *testing.T) {
 	require.Equal(t, "got here\n", final.Steps[0].Output["logs"])
 }
 
+func TestPythonOutputWithNULIsKept(t *testing.T) {
+	t.Parallel()
+	s, actor := workflowTestService(t, nil)
+	s.SetPython(&fakePython{result: pythonrunner.RunResult{Result: json.RawMessage(`"a\u0000b"`), Logs: "x\x00y"}})
+	workflow := saveTestWorkflow(t, s, actor, []Step{pythonStep(nil)})
+	run, err := s.Start(t.Context(), actor, "ws", workflow.ID, ModeLive, map[string]any{}, workflow.Revision)
+	require.NoError(t, err)
+	runJob(t, s, run.ID)
+	final, err := s.GetRun(t.Context(), actor, "ws", run.ID)
+	require.NoError(t, err)
+	require.Equal(t, StateSucceeded, final.State, final.Error)
+	require.Equal(t, map[string]any{"data": "ab", "logs": "xy"}, final.Steps[0].Output)
+}
+
+func TestUncertainRoutesCannotRunPython(t *testing.T) {
+	t.Parallel()
+	check := Step{ID: "check", Kind: KindCondition, Inputs: map[string]Value{"left": literal("a"), "operator": literal("equals"), "right": literal("a")}, Then: []Step{pythonStep(nil)}}
+	require.NotNil(t, findStep([]Step{check}, unsafeFallbackAction))
+}
+
 func TestPythonStepWithoutARunnerSaysSo(t *testing.T) {
 	t.Parallel()
 	s := &Service{}
@@ -149,6 +169,25 @@ func TestPythonPackageUsedFindsStepsInBranches(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, used)
 	used, err = PythonPackageUsed(t.Context(), s.db, "requests")
+	require.NoError(t, err)
+	require.False(t, used)
+}
+
+func TestPythonPackageUsedByAnUnfinishedRun(t *testing.T) {
+	t.Parallel()
+	s, actor := workflowTestService(t, nil)
+	wait := Step{ID: "wait", Kind: KindWait, Inputs: map[string]Value{"minutes": literal(10)}}
+	workflow := saveTestWorkflow(t, s, actor, []Step{wait, pythonStep(map[string]Value{"packages": literal([]any{"ytscrape"})})})
+	run, err := s.Start(t.Context(), actor, "ws", workflow.ID, ModeLive, map[string]any{}, workflow.Revision)
+	require.NoError(t, err)
+	_, err = s.Save(t.Context(), actor, "ws", workflow.ID, SaveRequest{Name: "Release", ExpectedRevision: workflow.Revision, Definition: Definition{Schema: 1, Source: Source{Kind: "manual"}, Steps: []Step{wait}}})
+	require.NoError(t, err)
+	used, err := PythonPackageUsed(t.Context(), s.db, "ytscrape")
+	require.NoError(t, err)
+	require.True(t, used)
+	_, err = s.Cancel(t.Context(), actor, "ws", run.ID, run.Revision)
+	require.NoError(t, err)
+	used, err = PythonPackageUsed(t.Context(), s.db, "ytscrape")
 	require.NoError(t, err)
 	require.False(t, used)
 }

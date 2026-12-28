@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/openpost/backend/internal/pythonrunner"
@@ -35,6 +36,7 @@ type Runner struct {
 	work      string
 	slots     chan uint32
 	installer chan struct{}
+	scripts   sync.RWMutex
 }
 
 // refusal is a reason the caller may show to a person.

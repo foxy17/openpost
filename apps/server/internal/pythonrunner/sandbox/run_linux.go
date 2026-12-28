@@ -51,6 +51,9 @@ func (r *Runner) Run(ctx context.Context, request pythonrunner.RunRequest) (pyth
 	if timeout <= 0 || timeout > pythonrunner.MaxTimeout || len(request.Input) > pythonrunner.MaxDataBytes {
 		return pythonrunner.RunResult{}, refuse("the script's timeout or input is out of range")
 	}
+	// Packages stay in place while a script may still import from them.
+	r.scripts.RLock()
+	defer r.scripts.RUnlock()
 	waiting, cancel := context.WithTimeout(ctx, pythonrunner.StartAllowance)
 	defer cancel()
 	paths := make([]string, 0, len(request.Environments))

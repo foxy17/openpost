@@ -86,14 +86,14 @@ func validateFallback(step Step, complete bool) error {
 			return invalid("add a fallback step or choose skip")
 		}
 		if findStep(step.FallbackSteps, unsafeFallbackAction) != nil {
-			return invalid("uncertain routes cannot send automatically, schedule posts or make HTTP requests")
+			return invalid("uncertain routes cannot send automatically, schedule posts, make HTTP requests or run Python")
 		}
 	}
 	return nil
 }
 
 func unsafeFallbackAction(step Step) bool {
-	return step.Kind == KindHTTP || step.Kind == KindSchedule || step.Kind == KindReply || (isCommentReply(step.Kind) && step.Inputs["delivery"].Literal == "automatic")
+	return step.Kind == KindHTTP || step.Kind == KindPython || step.Kind == KindSchedule || step.Kind == KindReply || (isCommentReply(step.Kind) && step.Inputs["delivery"].Literal == "automatic")
 }
 
 func (s *Service) routeAI(ctx context.Context, step Step, usage usageRecord, inputs map[string]any) (ai.GenerateResult, map[string]any, error) {

@@ -43,7 +43,7 @@
 		stepDisplayName
 	} from './catalog';
 	import Canvas from './canvas.svelte';
-	import { duplicateStep, locateStep } from './operations';
+	import { authoredCode, duplicateStep, locateStep } from './operations';
 	import { recipeSteps } from './recipes';
 	import SourceFields from './source-fields.svelte';
 	import StepFields from './step-fields.svelte';
@@ -887,9 +887,12 @@
 	}
 	/** An earlier step whose values this one uses but that has not given any yet. */
 	function missingStep(target: Step): string | undefined {
-		const used = [...JSON.stringify(Object.values(target.inputs ?? {})).matchAll(referenceTokens())]
+		const values = Object.entries(target.inputs ?? {})
+			.filter(([key]) => !authoredCode(target, key))
+			.map(([, value]) => value);
+		const used = [...JSON.stringify(values).matchAll(referenceTokens())]
 			.map((match) => match[1])
-			.concat(Object.values(target.inputs ?? {}).map((value) => value.reference ?? ''));
+			.concat(values.map((value) => value.reference ?? ''));
 		return used
 			.map((reference) => referenceParts(reference)?.[0])
 			.find((id) => id && upstream.includes(id) && inputData[id] === undefined);

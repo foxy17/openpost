@@ -111,6 +111,11 @@ export function workflowMonthAICostQueryOptions(
   };
 }
 
+/** Installed packages belong to the server, so a change concerns every workspace. */
+export function isWorkflowPythonQueryKey(queryKey: readonly unknown[]): boolean {
+  return queryKey[2] === "workspace" && queryKey[4] === "workflow-python";
+}
+
 export function workflowPythonQueryOptions(api: WorkflowPythonQueryAPI, ws: string) {
   return {
     ...openPostQueryPolicy(queryStaleTime),

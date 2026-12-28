@@ -1,7 +1,11 @@
 <!-- The Python packages workflow steps can import. -->
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
-	import { adminQueryKeys, pythonPackagesQueryOptions } from '@openpost/query-catalog';
+	import {
+		adminQueryKeys,
+		isWorkflowPythonQueryKey,
+		pythonPackagesQueryOptions
+	} from '@openpost/query-catalog';
 	import { Button } from '@openpost/ui/components/button';
 	import { Input } from '@openpost/ui/components/input';
 	import { Label } from '@openpost/ui/components/label';
@@ -47,6 +51,9 @@
 		return attempt(request, (data) => {
 			queryClient.setQueryData(adminQueryKeys.pythonPackages(userID), data);
 			found = undefined;
+			void queryClient.invalidateQueries({
+				predicate: ({ queryKey }) => isWorkflowPythonQueryKey(queryKey)
+			});
 		});
 	}
 	function check(event: SubmitEvent) {
@@ -93,6 +100,7 @@
 						spellcheck={false}
 						maxlength={200}
 						dir="ltr"
+						disabled={busy}
 						required
 					/>
 				</div>

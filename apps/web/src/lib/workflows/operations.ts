@@ -23,6 +23,11 @@ export function locateStep(steps: Step[] | null, id: string) {
 	}
 }
 
+/** Programs may hold braces of their own and never take values from other steps. */
+export function authoredCode(step: Step, input: string): boolean {
+	return input === 'code' && (step.kind === 'code' || step.kind === 'python');
+}
+
 /** The start of a path to a repeated step's last result, in either spelling. */
 const lastResult = /^(?:\.previous|\["previous"\])(?:\.[\w-]+|\["[^"]*"\])/;
 
@@ -69,7 +74,7 @@ export function duplicateStep(original: Step): Step {
 			else value.literal = literal(value.literal);
 		}
 		for (const [key, value] of Object.entries(step.inputs ?? {})) {
-			if ((step.kind === 'code' || step.kind === 'python') && key === 'code') continue;
+			if (authoredCode(step, key)) continue;
 			if (value.reference) value.reference = reference(value.reference);
 			else value.literal = literal(value.literal);
 		}

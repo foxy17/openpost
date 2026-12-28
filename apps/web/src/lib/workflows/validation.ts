@@ -135,7 +135,7 @@ export function workflowIssues(definition: Definition, sourceData?: WorkflowData
 					});
 				for (const { step: child } of stepLocations(step.fallback_steps)) {
 					if (
-						['http_request', 'schedule', 'reply'].includes(child.kind) ||
+						['http_request', 'python', 'schedule', 'reply'].includes(child.kind) ||
 						(['comment_reply', 'private_comment_reply'].includes(child.kind) &&
 							child.inputs.delivery?.literal === 'automatic')
 					)

@@ -21,7 +21,11 @@ def describe(error):
     return f"{text} (line {line})" if line else text
 
 
-def answer(job):
+def answer():
+    job = json.load(sys.stdin)
+    for name, value in job["limits"].items():
+        resource.setrlimit(getattr(resource, name), (value, value))
+    sys.path.extend(job["paths"])
     scope = {"__name__": "script"}
     exec(compile(job["code"], SCRIPT, "exec"), scope)
     if not callable(scope.get("run")):
@@ -30,14 +34,10 @@ def answer(job):
 
 
 def main():
-    job = json.load(sys.stdin)
-    for name, value in job["limits"].items():
-        resource.setrlimit(getattr(resource, name), (value, value))
     os.set_inheritable(3, False)
-    sys.path.extend(job["paths"])
     sys.argv = [SCRIPT]
     try:
-        reply = json.dumps(answer(job), ensure_ascii=False, allow_nan=False)
+        reply = json.dumps(answer(), ensure_ascii=False, allow_nan=False)
     except BaseException as error:
         traceback.print_exc()
         reply = json.dumps({"error": describe(error)[:2000]})
