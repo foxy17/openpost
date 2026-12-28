@@ -143,6 +143,9 @@ func validateStep(step Step, available map[string]bool, complete bool) error {
 	if err := validateHTTPAuthentication(step); err != nil {
 		return err
 	}
+	if err := validateRequestOptions(step); err != nil {
+		return err
+	}
 	if err := validateAIStepOptions(step); err != nil {
 		return err
 	}

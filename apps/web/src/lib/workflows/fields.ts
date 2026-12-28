@@ -2,6 +2,7 @@
 import type { Step } from './api';
 import { m } from '#lib/paraglide/messages.js';
 import { aiTextOptions, aiTimeout } from './ai-options';
+import { requestOptions } from './request-options';
 export type Reference = { value: string; label: string; dynamic?: boolean };
 export type FieldSpec = {
 	key: string;
@@ -147,7 +148,8 @@ export function stepFields(
 					{ value: 'json', label: m.common_json() },
 					{ value: 'text', label: m.workflows_response_text() }
 				]
-			})
+			}),
+			...requestOptions(inputs)
 		],
 		code: () => [
 			field('data', m.workflows_data(), { json: true }),

@@ -15,6 +15,8 @@ Open **Connections** from the Workflows library to save credentials. Administrat
 
 Keep authentication in Connections. cURL import rejects shell commands, local file reads, and unsupported flags.
 
+GET and HEAD requests can retry temporary failures up to five times within the timeout. Choose what happens if the request still fails: stop the run, or continue with an empty result.
+
 Requests reject private-network destinations. The maximum timeout is 300 seconds; saved response data is limited to 256 KiB.
 
 An interrupted request stops for inspection. Check the remote service before running it again because the write may already have succeeded.

@@ -47,7 +47,7 @@ func stringMap(value any) (map[string]string, error) {
 	}
 	return fields, nil
 }
-func (s *Service) request(ctx context.Context, workspaceID, key string, inputs map[string]any) (map[string]any, error) {
+func (s *Service) sendRequest(ctx context.Context, workspaceID, key string, inputs map[string]any) (map[string]any, error) {
 	timeout, err := requestTimeout(inputs)
 	if err != nil {
 		return nil, err
@@ -75,7 +75,7 @@ func (s *Service) request(ctx context.Context, workspaceID, key string, inputs m
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, errors.New("request did not complete; inspect the remote service before starting another run")
+		return nil, errRequestIncomplete
 	}
 	defer response.Body.Close()
 	return decodeHTTPResponse(response, secret, textInput(inputs, "response_format"))
@@ -174,7 +174,7 @@ func (s *Service) authorizeRequest(ctx context.Context, workspaceID string, requ
 func decodeHTTPResponse(response *http.Response, secret, format string) (map[string]any, error) {
 	bytes, err := io.ReadAll(io.LimitReader(response.Body, maxDataBytes+1))
 	if err != nil || len(bytes) > maxDataBytes {
-		return nil, errors.New("request response could not be read within the 256 KB limit")
+		return nil, errResponseUnreadable
 	}
 	text := string(bytes)
 	if secret != "" {
