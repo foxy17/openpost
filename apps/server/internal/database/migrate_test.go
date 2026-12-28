@@ -28,6 +28,9 @@ import (
 // nine operator tables plus inbox and organization views (0117-0120).
 const v8Tables = 260
 
+// forkTables counts what this fork adds: ai_prices and ai_price_sync (9002).
+const forkTables = 2
+
 func appliedSchemaVersions(t *testing.T, db *bun.DB) []int64 {
 	t.Helper()
 	var versions []int64
@@ -97,7 +100,7 @@ func TestMigrateCreatesTheSchemaOnAnEmptyDatabase(t *testing.T) {
 
 	var tables int
 	require.NoError(t, db.NewRaw("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name <> 'schema_versions'").Scan(t.Context(), &tables))
-	require.Equal(t, v8Tables, tables)
+	require.Equal(t, v8Tables+forkTables, tables)
 	require.False(t, tableExists(t, db, "schema_migrations"), "fresh v8 databases carry no v7 history")
 	for _, extension := range []string{"citext", "pg_trgm", "unaccent"} {
 		require.True(t, extensionInstalled(t, db, extension), extension)

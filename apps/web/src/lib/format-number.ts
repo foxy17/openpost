@@ -37,6 +37,16 @@ export function formatMoney(amount: number, currency = 'USD'): string {
 	}).format(amount);
 }
 
+/** An AI price or cost in US dollars, which is often below a cent: "$0.0125". */
+export function formatSmallMoney(usd: number): string {
+	return new Intl.NumberFormat(getLocaleTag(), {
+		style: 'currency',
+		currency: 'USD',
+		trailingZeroDisplay: 'stripIfInteger',
+		maximumFractionDigits: 4
+	}).format(usd);
+}
+
 /** Paddle's API amounts: "26840" in USD is "$268.40". */
 export function formatMinorUnits(amount: string, currency: string): string {
 	const digits =

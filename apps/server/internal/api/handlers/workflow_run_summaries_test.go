@@ -53,6 +53,8 @@ func TestWorkflowRunSummariesKeepPayloadsInAuthorizedDetail(t *testing.T) {
 	require.Equal(t, true, detail.Steps[0].Output["preview"])
 	var fullList []workflows.Run
 	require.NoError(t, json.Unmarshal(get("/workflow-runs?workspace_id=ws", http.StatusOK), &fullList))
+	require.NotNil(t, detail.AICalls)
+	detail.AICalls = nil // Only the detail lists the paid calls.
 	require.Equal(t, []workflows.Run{detail}, fullList)
 	get("/workflow-run-summaries?workspace_id=other", http.StatusForbidden)
 	require.JSONEq(t, `[]`, string(get("/workflow-run-summaries?workspace_id=ws&workflow_id=other", http.StatusOK)))

@@ -18,7 +18,7 @@ func TestInstanceAISpend(t *testing.T) {
  ('2','organization-1','workspace-2','user-2','','text:1',1,'luna','post_rewrite','failed',NULL,'2026-07-27 23:59'),
  ('3','organization-1','workspace-2','user-3','','text:2',1,'luna','post_rewrite','completed',900000,'2026-06-01')`,
 		`INSERT INTO decision_ai_calls (id, organization_id, workspace_id, user_id, feature, operation, attempt_key, requested_model, question_count, state, cost_microusd, created_at) VALUES
- ('4','organization-1','workspace-1','user-3','workflows','ai_router','run:step','jev',1,'completed',500,'2026-07-28 08:00+00'),
+ ('4','organization-1','workspace-1','user-3','workflows','ai_router','run:step','jev',1,'completed',NULL,'2026-07-28 08:00+00'),
  ('5','organization-1','workspace-1',NULL,'inbox_comment_triage','assess','5','jev',1,'completed',0,'2026-07-28 09:00+00')`,
 		`INSERT INTO workflow_ai_usage (id,workspace_id,user_id,workflow_id,run_id,step_id,kind,model,cost_usd,state,created_at) VALUES
  ('run:step','workspace-1','user-3','workflow','run','step','ai_router','jev',0.0005,'succeeded','2026-07-28 08:00'),

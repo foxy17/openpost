@@ -156,6 +156,10 @@ type DecisionUsage struct {
 	OutputTokens *int64
 	TotalTokens  *int64
 	CostUSD      *float64
+	// CostEstimated marks a CostUSD worked out from list prices.
+	CostEstimated    bool
+	CachedTokens     int64
+	CacheWriteTokens int64
 }
 
 // ToUsage projects nullable decision counters into the legacy ai.Usage struct.
@@ -174,8 +178,9 @@ func (u DecisionUsage) ToUsage() Usage {
 	}
 	if u.CostUSD != nil && validCost(*u.CostUSD) {
 		cost := *u.CostUSD
-		out.CostUSD = &cost
+		out.CostUSD, out.CostEstimated = &cost, u.CostEstimated
 	}
+	out.CachedTokens, out.CacheWriteTokens = max(0, u.CachedTokens), max(0, u.CacheWriteTokens)
 	return out
 }
 
@@ -1042,7 +1047,7 @@ func decodeOptionalProbability(raw json.RawMessage) (*float64, error) {
 }
 
 func openRouterCompletionToDecisionUsage(u openRouterCompletionUsage) DecisionUsage {
-	var out DecisionUsage
+	out := DecisionUsage{CachedTokens: u.Details.Read, CacheWriteTokens: u.Details.Write}
 	if u.PromptTokens > 0 || u.CompletionTokens > 0 || u.TotalTokens > 0 {
 		in := max(0, u.PromptTokens)
 		outTok := max(0, u.CompletionTokens)

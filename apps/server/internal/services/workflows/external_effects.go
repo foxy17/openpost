@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"time"
 
@@ -41,7 +42,10 @@ type usageRecord struct {
 	InputTokens       int64
 	OutputTokens      int64
 	TotalTokens       int64
+	CachedTokens      int64
+	CacheWriteTokens  int64
 	CostUSD           *float64
+	CostSource        string
 	State             string
 	CreatedAt         time.Time
 }
@@ -153,9 +157,9 @@ func (s *Service) generate(ctx context.Context, record runRecord, step Step, inp
 	usage.InputTokens = max(0, result.Usage.InputTokens)
 	usage.OutputTokens = max(0, result.Usage.OutputTokens)
 	usage.TotalTokens = max(0, result.Usage.TotalTokens)
-	if cost := result.Usage.CostUSD; cost != nil && *cost >= 0 && !math.IsNaN(*cost) && !math.IsInf(*cost, 0) {
-		usage.CostUSD = cost
-	}
+	usage.CachedTokens = max(0, result.Usage.CachedTokens)
+	usage.CacheWriteTokens = max(0, result.Usage.CacheWriteTokens)
+	s.setCost(ctx, &usage, result.Usage)
 	if err != nil {
 		usage.State = StateFailed
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -166,7 +170,7 @@ func (s *Service) generate(ctx context.Context, record runRecord, step Step, inp
 		output = nil
 	} else {
 		usage.State = StateSucceeded
-		output["usage"] = map[string]any{"model": usage.Model, "input_tokens": usage.InputTokens, "output_tokens": usage.OutputTokens, "total_tokens": usage.TotalTokens, "cost_usd": usage.CostUSD}
+		output["usage"] = map[string]any{"model": usage.Model, "input_tokens": usage.InputTokens, "output_tokens": usage.OutputTokens, "total_tokens": usage.TotalTokens, "cached_tokens": usage.CachedTokens, "cost_usd": usage.CostUSD, "cost_source": usage.CostSource}
 	}
 	// Persist even when a provider call failed or its response cannot be parsed.
 	writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -177,15 +181,32 @@ func (s *Service) generate(ctx context.Context, record runRecord, step Step, inp
 	return output, err
 }
 
+// setCost has its own short time limit: a pricing problem leaves the cost
+// unknown and never fails a step that already ran.
+func (s *Service) setCost(ctx context.Context, record *usageRecord, usage ai.Usage) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	charged := usage.CostUSD
+	if charged != nil && (*charged < 0 || math.IsNaN(*charged) || math.IsInf(*charged, 0)) {
+		charged = nil
+	}
+	cost, source, err := s.prices.Cost(ctx, record.Model, ai.Usage{
+		InputTokens: record.InputTokens, OutputTokens: record.OutputTokens, CachedTokens: record.CachedTokens, CacheWriteTokens: record.CacheWriteTokens,
+		CostUSD: charged, CostEstimated: usage.CostEstimated,
+	})
+	if err != nil {
+		log.Printf("price workflow AI call %s: %v", record.ID, err)
+	}
+	record.CostUSD, record.CostSource = cost, source
+}
+
 func (s *Service) reserveAIUsage(ctx context.Context, usage *usageRecord) error {
 	if !s.aiEnabled {
 		return errors.New("workflow AI is disabled")
 	}
 	return organizationguard.WithWorkspace(ctx, s.db, usage.WorkspaceID, func(ctx context.Context, tx bun.IDB) error {
 		if s.aiMonthlyCalls > 0 {
-			now := usage.CreatedAt
-			month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-			count, err := tx.NewSelect().Model((*usageRecord)(nil)).Where("workspace_id = ? AND created_at >= ? AND created_at < ?", usage.WorkspaceID, month, month.AddDate(0, 1, 0)).Count(ctx)
+			count, err := monthlyAICalls(ctx, tx, usage.WorkspaceID, usage.CreatedAt)
 			if err != nil {
 				return err
 			}
@@ -196,6 +217,12 @@ func (s *Service) reserveAIUsage(ctx context.Context, usage *usageRecord) error 
 		_, err := tx.NewInsert().Model(usage).Exec(ctx)
 		return err
 	})
+}
+
+func monthlyAICalls(ctx context.Context, db bun.IDB, workspaceID string, now time.Time) (int64, error) {
+	month := monthStart(now)
+	count, err := db.NewSelect().Model((*usageRecord)(nil)).Where("workspace_id = ? AND created_at >= ? AND created_at < ?", workspaceID, month, month.AddDate(0, 1, 0)).Count(ctx)
+	return int64(count), err
 }
 
 func (s *Service) generateOutput(ctx context.Context, step Step, usage usageRecord, inputs map[string]any, options aiStepOptions) (ai.GenerateResult, map[string]any, error) {

@@ -25,11 +25,14 @@
 		code = false,
 		json = false,
 		options,
+		authored = false,
 		readonly = false,
 		data = {}
 	}: {
 		id: string;
 		label: string;
+		/** Only typed text, never a value from another step. */
+		authored?: boolean;
 		readonly?: boolean;
 		data?: WorkflowData;
 		value?: Value;
@@ -126,15 +129,8 @@
 </div>
 
 {#snippet literalEditor()}
-	{#if options}<Choice
-			{id}
-			value={text}
-			{options}
-			{label}
-			{placeholder}
-			onchange={write}
-		/>
-	{:else if !numeric || references.length}<TokenEditor
+	{#if options}<Choice {id} value={text} {options} {label} {placeholder} onchange={write} />
+	{:else if !authored && (!numeric || references.length)}<TokenEditor
 			{id}
 			{label}
 			value={text}

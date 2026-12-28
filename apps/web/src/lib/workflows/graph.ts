@@ -15,14 +15,15 @@ import { workflowIssues, type Issue } from './validation';
 import { m } from '#lib/paraglide/messages.js';
 export type GraphRun = {
 	source?: Run['source'];
-	steps?: { step_id: string; state: string }[] | null;
+	steps?: { step_id: string; state: string; round?: number }[] | null;
 };
 import type { BranchPort } from './operations';
 export type Port = 'after' | BranchPort;
-type Branch = { port: BranchPort; label: string; steps: Step[] };
+export type Branch = { port: BranchPort; label: string; steps: Step[] };
 export const routerHeader = 76;
 export const routeHeight = 44;
-function branches(step: Step): Branch[] {
+/** The paths a step can take, with their steps. */
+export function stepPaths(step: Step): Branch[] {
 	if (step.kind === 'ai_router') {
 		const items: Branch[] = (step.routes ?? []).map((route, i) => ({
 			port: `route:${route.id}`,
@@ -36,6 +37,16 @@ function branches(step: Step): Branch[] {
 				steps: step.fallback_steps ?? []
 			});
 		return items;
+	}
+	if (step.kind === 'repeat') {
+		const round: Branch = {
+			port: 'then',
+			label: m.workflows_repeat_each_round(),
+			steps: step.then ?? []
+		};
+		return step.repeat?.on_exhausted === 'steps'
+			? [round, { port: 'else', label: m.workflows_repeat_exhausted(), steps: step.else ?? [] }]
+			: [round];
 	}
 	return isBranch(step.kind)
 		? [
@@ -58,7 +69,7 @@ export type GraphNode = {
 	issues: number;
 	state?: string;
 };
-const urlText = z.string().catch('');
+const plainText = z.string().catch('');
 function host(value: string | undefined): string {
 	const url = value?.trim();
 	if (!url) return '';
@@ -97,6 +108,10 @@ function stepSummary(step: Step): string {
 	switch (step.kind) {
 		case 'ai_router':
 			return m.workflows_route_count({ count: step.routes?.length ?? 0 });
+		case 'ai_text':
+			return plainText.parse(inputs.model?.literal);
+		case 'repeat':
+			return m.workflows_repeat_up_to({ count: step.repeat?.max_rounds ?? 0 });
 		case 'build_draft':
 		case 'create_draft':
 			return draftSummary(step);
@@ -106,11 +121,11 @@ function stepSummary(step: Step): string {
 			return Number.isFinite(minutes) && minutes > 0 ? m.workflows_summary_after({ minutes }) : '';
 		}
 		case 'http_request': {
-			const target = host(urlText.parse(inputs.url?.literal));
+			const target = host(plainText.parse(inputs.url?.literal));
 			return target ? `${String(inputs.method?.literal ?? 'GET')} ${target}` : '';
 		}
 		case 'read_feed':
-			return host(urlText.parse(inputs.url?.literal));
+			return host(plainText.parse(inputs.url?.literal));
 		default:
 			return '';
 	}
@@ -146,14 +161,14 @@ export function workflowGraph(
 	function height(steps: Step[]): number {
 		return Math.max(
 			1,
-			...steps.map((step) => branches(step).reduce((sum, b) => sum + height(b.steps), 0))
+			...steps.map((step) => stepPaths(step).reduce((sum, b) => sum + height(b.steps), 0))
 		);
 	}
 	type SequenceTail = { x: number; ends: End[] };
 	function sequence(steps: Step[], x: number, y: number, ends: End[]): SequenceTail {
 		for (const step of steps) {
 			const entry = actions[step.kind];
-			const paths = branches(step);
+			const paths = stepPaths(step);
 			const branch = paths.length > 0;
 			const label = stepDisplayName(step);
 			const kindLabel = entry?.label?.() ?? '';
@@ -167,9 +182,11 @@ export function workflowGraph(
 				category: entry?.category ?? 'data',
 				branch,
 				routes:
-					step.kind === 'ai_router' ? paths.map(({ port, label }) => ({ port, label })) : undefined,
+					step.kind === 'ai_router' || step.kind === 'repeat'
+						? paths.map(({ port, label }) => ({ port, label }))
+						: undefined,
 				issues: issues.filter((issue) => issue.node === step.id).length,
-				state: run?.steps?.find((result) => result.step_id === step.id)?.state
+				state: run?.steps?.findLast((result) => result.step_id === step.id)?.state
 			});
 			for (const end of ends)
 				edges.push({

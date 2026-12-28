@@ -636,10 +636,12 @@ func extractOpenRouterText(result openRouterChatCompletion) string {
 
 func openRouterUsage(usage openRouterCompletionUsage) Usage {
 	return Usage{
-		InputTokens:  usage.PromptTokens,
-		OutputTokens: usage.CompletionTokens,
-		TotalTokens:  usage.TotalTokens,
-		CostUSD:      usage.Cost,
+		InputTokens:      usage.PromptTokens,
+		OutputTokens:     usage.CompletionTokens,
+		TotalTokens:      usage.TotalTokens,
+		CachedTokens:     usage.Details.Read,
+		CacheWriteTokens: usage.Details.Write,
+		CostUSD:          usage.Cost,
 	}
 }
 

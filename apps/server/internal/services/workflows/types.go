@@ -39,6 +39,7 @@ const (
 	KindCommentHandoff = "comment_handoff"
 	KindWait           = "wait"
 	KindCondition      = "condition"
+	KindRepeat         = "repeat"
 	KindMetrics        = "metrics"
 	KindHTTP           = "http_request"
 	KindCode           = "code"
@@ -57,6 +58,7 @@ const (
 	KindCreateLink     = "create_tracked_link"
 	KindLinkReport     = "link_report"
 	KindFeed           = "read_feed"
+	KindSaveIdea       = "save_idea"
 )
 
 // ReminderLead is the time before expiry when approval reminders begin.
@@ -119,11 +121,13 @@ type WorkflowStep struct {
 	Fallback           string           `json:"fallback,omitempty" enum:"skip,review,fallback_branch"`
 	FallbackSteps      []Step           `json:"fallback_steps,omitempty" maxItems:"40"`
 	ID                 string           `json:"id" maxLength:"64"`
-	Kind               string           `json:"kind" enum:"create_draft,build_draft,approval,schedule,reply,comment_reply,private_comment_reply,comment_handoff,wait,condition,metrics,http_request,code,ai_text,ai_decision,ai_router,set_fields,text,parse_json,list_filter,list_sort,list_limit,merge,date,tracking_link,create_tracked_link,link_report,read_feed"`
+	Kind               string           `json:"kind" enum:"create_draft,build_draft,approval,schedule,reply,comment_reply,private_comment_reply,comment_handoff,wait,condition,repeat,metrics,http_request,code,ai_text,ai_decision,ai_router,set_fields,text,parse_json,list_filter,list_sort,list_limit,merge,date,tracking_link,create_tracked_link,link_report,read_feed,save_idea"`
 	Name               string           `json:"name" maxLength:"100"`
 	Inputs             map[string]Value `json:"inputs"`
 	Then               []Step           `json:"then,omitempty" maxItems:"40"`
 	Else               []Step           `json:"else,omitempty" maxItems:"40"`
+	Repeat             *WorkflowRepeat  `json:"repeat,omitempty"`
+	RedoWhen           map[string]Value `json:"redo_when,omitempty" doc:"Inside a repeat, the comparison that asks for this step again. Without a match, the last round's result is kept"`
 }
 
 type Workflow struct {
@@ -159,22 +163,23 @@ type WorkflowSaveRequest struct {
 }
 
 type WorkflowRun struct {
-	ID               string         `json:"id"`
-	WorkflowID       string         `json:"workflow_id"`
-	WorkspaceID      string         `json:"workspace_id"`
-	WorkflowName     string         `json:"workflow_name"`
-	WorkflowRevision int            `json:"workflow_revision"`
-	Mode             string         `json:"mode"`
-	State            string         `json:"state"`
-	Revision         int            `json:"revision"`
-	Definition       Definition     `json:"definition"`
-	Source           map[string]any `json:"source"`
-	Steps            []StepResult   `json:"steps"`
-	CurrentStepID    string         `json:"current_step_id,omitempty"`
-	Error            string         `json:"error,omitempty"`
-	WakeAt           *time.Time     `json:"wake_at,omitempty"`
-	CreatedAt        time.Time      `json:"created_at"`
-	UpdatedAt        time.Time      `json:"updated_at"`
+	ID               string           `json:"id"`
+	WorkflowID       string           `json:"workflow_id"`
+	WorkspaceID      string           `json:"workspace_id"`
+	WorkflowName     string           `json:"workflow_name"`
+	WorkflowRevision int              `json:"workflow_revision"`
+	Mode             string           `json:"mode"`
+	State            string           `json:"state"`
+	Revision         int              `json:"revision"`
+	Definition       Definition       `json:"definition"`
+	Source           map[string]any   `json:"source"`
+	Steps            []StepResult     `json:"steps"`
+	AICalls          []WorkflowAICall `json:"ai_calls" doc:"The paid calls of this run. Null where only its state was read."`
+	CurrentStepID    string           `json:"current_step_id,omitempty"`
+	Error            string           `json:"error,omitempty"`
+	WakeAt           *time.Time       `json:"wake_at,omitempty"`
+	CreatedAt        time.Time        `json:"created_at"`
+	UpdatedAt        time.Time        `json:"updated_at"`
 }
 
 type WorkflowStepResult struct {
@@ -185,6 +190,8 @@ type WorkflowStepResult struct {
 	Inputs      map[string]any `json:"inputs"`
 	Output      map[string]any `json:"output"`
 	Error       string         `json:"error,omitempty"`
+	Round       int            `json:"round,omitempty" doc:"The round of the surrounding repeat, from 1"`
+	Reused      bool           `json:"reused,omitempty" doc:"The last round's result was kept"`
 	StartedAt   time.Time      `json:"started_at"`
 	CompletedAt *time.Time     `json:"completed_at,omitempty"`
 }

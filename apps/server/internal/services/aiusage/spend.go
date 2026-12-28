@@ -24,7 +24,7 @@ type SpendReport struct {
 }
 
 // Workflow routing writes both a workflow receipt and a decision call. Prefer the
-// decision when present, including when a worker lost its lease before finalizing.
+// decision when present, with the receipt's cost if it has one, including when a worker lost its lease before finalizing.
 const spendQuery = `
 WITH calls AS (
  SELECT created_at AT TIME ZONE 'UTC' AS instant, user_id,
@@ -34,10 +34,10 @@ WITH calls AS (
         coalesce(nullif(model,''),requested_model) AS model, cost_microusd AS cost
  FROM editor_ai_calls
  UNION ALL
- SELECT created_at,user_id,CASE feature WHEN 'workflows' THEN operation WHEN 'publication_builder' THEN 'post_builder'
-             WHEN 'draft_suggestion' THEN 'post_draft' WHEN 'meme_suggestions' THEN 'meme' ELSE feature END,
-        coalesce(nullif(model,''),requested_model),cost_microusd
- FROM decision_ai_calls
+ SELECT d.created_at,d.user_id,CASE d.feature WHEN 'workflows' THEN d.operation WHEN 'publication_builder' THEN 'post_builder'
+             WHEN 'draft_suggestion' THEN 'post_draft' WHEN 'meme_suggestions' THEN 'meme' ELSE d.feature END,
+        coalesce(nullif(d.model,''),d.requested_model),coalesce(round(w.cost_usd::numeric * 1000000)::bigint,d.cost_microusd)
+ FROM decision_ai_calls d LEFT JOIN workflow_ai_usage w ON d.feature='workflows' AND w.id=d.attempt_key AND w.workspace_id=d.workspace_id
  UNION ALL
  SELECT w.created_at AT TIME ZONE 'UTC',w.user_id,w.kind,w.model,round(w.cost_usd::numeric * 1000000)::bigint
  FROM workflow_ai_usage w

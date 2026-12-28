@@ -645,6 +645,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/ai-prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get AI model prices
+         * @description Lists the models workflows used lately and the price their calls are costed at. Requires an instance administrator browser session.
+         */
+        get: operations["get-instance-ai-prices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/ai-prices/fill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Estimate this month's calls without a cost
+         * @description Uses the current prices. Costs that are already stored never change. Requires an instance administrator browser session.
+         */
+        post: operations["fill-instance-ai-costs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/ai-prices/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set your own price for an AI model
+         * @description Your price wins over the public list and applies to later calls. Requires an instance administrator browser session.
+         */
+        put: operations["set-instance-ai-price"];
+        post?: never;
+        /**
+         * Remove your own price for an AI model
+         * @description The model goes back to its public list price, if it has one. Requires an instance administrator browser session.
+         */
+        delete: operations["remove-instance-ai-price"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/ai-prices/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Turn daily AI prices on or off
+         * @description Turning it on fetches the public list prices at once. The last good prices stay when it is off or fails. Requires an instance administrator browser session.
+         */
+        put: operations["set-instance-ai-price-settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/ai-prompts": {
         parameters: {
             query?: never;
@@ -7989,6 +8073,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workflows/{id}/ai-cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Add up what a workflow's AI calls cost this UTC month */
+        get: operations["get-workflow-ai-cost"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workflows/{id}/pause": {
         parameters: {
             query?: never;
@@ -8513,6 +8614,90 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AILongPromptRates: {
+            /** Format: int64 */
+            above: number;
+            /**
+             * Format: double
+             * @description Price of input written to the provider's cache. Uses the input price when empty.
+             */
+            cache_write?: number;
+            /**
+             * Format: double
+             * @description Price of input read from the provider's cache. Uses the input price when empty.
+             */
+            cached_input?: number;
+            /**
+             * Format: double
+             * @description US dollars per million input tokens
+             */
+            input: number;
+            /**
+             * Format: double
+             * @description US dollars per million output tokens
+             */
+            output: number;
+        };
+        AIModelPrice: {
+            /**
+             * Format: int64
+             * @description Workflow calls in the last 90 days
+             */
+            calls: number;
+            model: string;
+            rates?: components["schemas"]["AIModelRates"];
+            /**
+             * @description Where the price comes from. Empty without a price.
+             * @enum {string}
+             */
+            source: "" | "list" | "manual";
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        AIModelRates: {
+            /**
+             * Format: double
+             * @description Price of input written to the provider's cache. Uses the input price when empty.
+             */
+            cache_write?: number;
+            /**
+             * Format: double
+             * @description Price of input read from the provider's cache. Uses the input price when empty.
+             */
+            cached_input?: number;
+            /**
+             * Format: double
+             * @description US dollars per million input tokens
+             */
+            input: number;
+            /** @description Prices for a whole call once its input passes a size */
+            long_prompts?: components["schemas"]["AILongPromptRates"][] | null;
+            /**
+             * Format: double
+             * @description US dollars per million output tokens
+             */
+            output: number;
+        };
+        AIPriceStatus: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/AIPriceStatus.json
+             */
+            readonly $schema?: string;
+            /** @description Whether public list prices are fetched every day */
+            automatic: boolean;
+            /** @description Whether the last fetch failed. The last good prices stay in use. */
+            failed: boolean;
+            /** Format: date-time */
+            fetched_at?: string;
+            /**
+             * Format: int64
+             * @description Calls this month that have a price now but no cost yet
+             */
+            fillable: number;
+            models: components["schemas"]["AIModelPrice"][];
+        };
         AIPromptResponse: {
             /**
              * Format: uri
@@ -14083,6 +14268,45 @@ export interface components {
             measurement_end?: string;
             /** Format: date-time */
             measurement_start?: string;
+        };
+        InstanceAIPriceInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/InstanceAIPriceInputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: double
+             * @description Price of input written to the provider's cache. Uses the input price when empty.
+             */
+            cache_write?: number;
+            /**
+             * Format: double
+             * @description Price of input read from the provider's cache. Uses the input price when empty.
+             */
+            cached_input?: number;
+            /**
+             * Format: double
+             * @description US dollars per million input tokens
+             */
+            input: number;
+            model: string;
+            /**
+             * Format: double
+             * @description US dollars per million output tokens
+             */
+            output: number;
+        };
+        InstanceAIPriceSettingsInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/InstanceAIPriceSettingsInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Fetch public list prices every day */
+            automatic: boolean;
         };
         InstanceAuditJSONExport: {
             /**
@@ -19781,6 +20005,11 @@ export interface components {
              * @description Required when replacing an existing item
              */
             expected_revision?: number;
+            /**
+             * @description A new item is a note unless set. Omit it in an update to keep the current kind.
+             * @enum {string}
+             */
+            kind?: "note" | "video";
             /** @description Reference media, never attached to a post */
             media_ids?: string[] | null;
             /** @description Tentative date YYYY-MM-DD or empty. Does not schedule a post. */
@@ -19806,6 +20035,8 @@ export interface components {
             created_at: string;
             draft_text: string;
             id: string;
+            /** @enum {string} */
+            kind?: "note" | "video";
             media_ids: string[] | null;
             planned_date: string;
             publication_id?: string;
@@ -22784,6 +23015,48 @@ export interface components {
             updated_at: string;
             workspace_id: string;
         };
+        WorkflowAICall: {
+            /**
+             * Format: int64
+             * @description Input tokens read from the provider's cache, included in input_tokens
+             */
+            cached_tokens: number;
+            /**
+             * @description Reported by the provider or estimated from a price. Empty when that is unknown.
+             * @enum {string}
+             */
+            cost_source: "" | "reported" | "estimated";
+            /** Format: double */
+            cost_usd?: number;
+            /** Format: int64 */
+            input_tokens: number;
+            model: string;
+            /** Format: int64 */
+            output_tokens: number;
+            /** Format: int64 */
+            round?: number;
+            state: string;
+            step_id: string;
+        };
+        WorkflowAICost: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/WorkflowAICost.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            calls: number;
+            /** Format: double */
+            cost_usd: number;
+            /** @description Whether any part of cost_usd is an estimate */
+            estimated: boolean;
+            /**
+             * Format: int64
+             * @description Calls with an unknown cost, not part of cost_usd
+             */
+            unpriced: number;
+        };
         WorkflowConnection: {
             /**
              * Format: uri
@@ -22848,6 +23121,21 @@ export interface components {
             expected_revision: number;
             step_id: string;
         };
+        WorkflowRepeat: {
+            /** @enum {string} */
+            check: "comparison" | "ai_decision";
+            /** Format: int64 */
+            max_rounds: number;
+            /**
+             * @description What happens when no round passes: continue with passed set to false, stop the run, or run the else steps
+             * @enum {string}
+             */
+            on_exhausted: "continue" | "stop" | "steps";
+            /** @description For the first round, the earlier step that stands in for each repeated step's previous result */
+            start?: {
+                [key: string]: string;
+            };
+        };
         WorkflowRevisionInputBody: {
             /**
              * Format: uri
@@ -22883,6 +23171,8 @@ export interface components {
              * @example https://example.com/api/v1/schemas/WorkflowRun.json
              */
             readonly $schema?: string;
+            /** @description The paid calls of this run. Null where only its state was read. */
+            ai_calls: components["schemas"]["WorkflowAICall"][] | null;
             /** Format: date-time */
             created_at: string;
             current_step_id?: string;
@@ -22921,6 +23211,7 @@ export interface components {
             from: "failed_step" | "start";
         };
         WorkflowRunSummary: {
+            ai_cost?: components["schemas"]["WorkflowAICost"];
             /** Format: date-time */
             created_at: string;
             current_step_id?: string;
@@ -23024,12 +23315,17 @@ export interface components {
                 [key: string]: components["schemas"]["WorkflowValue"];
             };
             /** @enum {string} */
-            kind: "create_draft" | "build_draft" | "approval" | "schedule" | "reply" | "comment_reply" | "private_comment_reply" | "comment_handoff" | "wait" | "condition" | "metrics" | "http_request" | "code" | "ai_text" | "ai_decision" | "ai_router" | "set_fields" | "text" | "parse_json" | "list_filter" | "list_sort" | "list_limit" | "merge" | "date" | "tracking_link" | "create_tracked_link" | "link_report" | "read_feed";
+            kind: "create_draft" | "build_draft" | "approval" | "schedule" | "reply" | "comment_reply" | "private_comment_reply" | "comment_handoff" | "wait" | "condition" | "repeat" | "metrics" | "http_request" | "code" | "ai_text" | "ai_decision" | "ai_router" | "set_fields" | "text" | "parse_json" | "list_filter" | "list_sort" | "list_limit" | "merge" | "date" | "tracking_link" | "create_tracked_link" | "link_report" | "read_feed" | "save_idea";
             /** Format: double */
             minimum_margin?: number;
             /** Format: double */
             minimum_probability?: number;
             name: string;
+            /** @description Inside a repeat, the comparison that asks for this step again. Without a match, the last round's result is kept */
+            redo_when?: {
+                [key: string]: components["schemas"]["WorkflowValue"];
+            };
+            repeat?: components["schemas"]["WorkflowRepeat"];
             routes?: components["schemas"]["WorkflowRoute"][] | null;
             then?: components["schemas"]["WorkflowStep"][] | null;
         };
@@ -23045,12 +23341,21 @@ export interface components {
             output: {
                 [key: string]: unknown;
             };
+            /** @description The last round's result was kept */
+            reused?: boolean;
+            /**
+             * Format: int64
+             * @description The round of the surrounding repeat, from 1
+             */
+            round?: number;
             /** Format: date-time */
             started_at: string;
             state: string;
             step_id: string;
         };
         WorkflowStepSummary: {
+            /** Format: int64 */
+            round?: number;
             state: string;
             step_id: string;
         };
@@ -26052,6 +26357,328 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-instance-ai-prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIPriceStatus"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "fill-instance-ai-costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIPriceStatus"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-instance-ai-price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstanceAIPriceInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIPriceStatus"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "remove-instance-ai-price": {
+        parameters: {
+            query: {
+                model: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIPriceStatus"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-instance-ai-price-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstanceAIPriceSettingsInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIPriceStatus"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -57852,6 +58479,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowDeleteOutputBody"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-workflow-ai-cost": {
+        parameters: {
+            query: {
+                workspace_id: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowAICost"];
                 };
             };
             /** @description Bad Request */

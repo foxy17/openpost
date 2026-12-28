@@ -1,6 +1,7 @@
 package workflows
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -62,7 +63,10 @@ func (s *Service) executeRun(ctx context.Context, id string) error {
 	if len(remaining) == 0 {
 		return s.finishRunStep(ctx, record, run.Steps, remaining, StateSucceeded, "", nil)
 	}
-	return s.advanceRun(ctx, record, &run, remaining, authority)
+	if remaining[0].Kind == KindRepeat {
+		return s.advanceRepeat(ctx, record, &run, remaining)
+	}
+	return s.advanceStep(ctx, record, &run, remaining, authority)
 }
 
 func (s *Service) advanceRun(ctx context.Context, record runRecord, run *Run, remaining []Step, authority workspaceaccess.StoredAuthority) error {
@@ -335,6 +339,12 @@ func previewOutput(step Step, inputs map[string]any) map[string]any {
 		output["domain"] = "links.example.com"
 		output["slug"] = "preview"
 		output["status"] = "active"
+	case KindSaveIdea:
+		output["id"] = "preview-" + step.ID
+		output["title"] = inputs["title"]
+		output["text"] = inputs["text"]
+		output["type"] = cmp.Or(textInput(inputs, "type"), "video")
+		output["url"] = ""
 	case KindLinkReport:
 		output["clicks"] = float64(25)
 		output["partial"] = false

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as Sheet from '@openpost/ui/components/sheet';
 	import { recipes } from './recipes';
+	import { canRepeatKind } from './repeat';
 	import { actionCatalog, sources, sourceLabel } from './catalog';
 	import Choice from './choice.svelte';
 	import NodeIcon from './node-icon.svelte';
@@ -11,12 +12,15 @@
 	import { m } from '#lib/paraglide/messages.js';
 	let {
 		sourceKind,
+		repeated = false,
 		onrecipe,
 		onadd,
 		onsource,
 		onclose
 	}: {
 		sourceKind: Source['kind'];
+		/** The step goes inside a Repeat block, which takes fewer kinds. */
+		repeated?: boolean;
 		onrecipe: (id: string) => void;
 		onadd: (kind: Step['kind']) => void;
 		onsource: (kind: Source['kind']) => void;
@@ -28,8 +32,12 @@
 	let open = $state(true);
 	const groups = $derived([
 		{ value: 'all', label: m.workflows_all_nodes() },
-		{ value: 'recipes', label: m.workflows_recipes() },
-		{ value: 'triggers', label: m.workflows_triggers_group() },
+		...(repeated
+			? []
+			: [
+					{ value: 'recipes', label: m.workflows_recipes() },
+					{ value: 'triggers', label: m.workflows_triggers_group() }
+				]),
 		{ value: 'content', label: m.settings_instance_content() },
 		{ value: 'ai', label: m.workflows_ai_group() },
 		{ value: 'flow', label: m.workflows_flow_group() },
@@ -45,6 +53,7 @@
 		'schedule',
 		'wait',
 		'condition',
+		'repeat',
 		'ai_text',
 		'ai_router',
 		'ai_decision'
@@ -63,6 +72,7 @@
 			.filter(
 				(item) =>
 					(sourceKind === 'comment_received' || !commentKinds.has(item.kind)) &&
+					(!repeated || canRepeatKind(item.kind)) &&
 					(group === 'all' || item.category === group) &&
 					`${item.label} ${item.description}`.toLowerCase().includes(search.toLowerCase())
 			)

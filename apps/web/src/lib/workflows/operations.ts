@@ -23,6 +23,9 @@ export function locateStep(steps: Step[] | null, id: string) {
 	}
 }
 
+/** The start of a path to a repeated step's last result, in either spelling. */
+const lastResult = /^(?:\.previous|\["previous"\])(?:\.[\w-]+|\["[^"]*"\])/;
+
 // Duplicate a branch as one edit, preserving outside references and remapping
 // references inside the copied subtree to the newly allocated step IDs.
 export function duplicateStep(original: Step): Step {
@@ -31,9 +34,18 @@ export function duplicateStep(original: Step): Step {
 	for (const { step } of stepLocations([copy])) {
 		ids.set(step.id, `step_${crypto.randomUUID().slice(0, 8)}`);
 	}
+	// A copied block reads the last results of its own copied steps.
+	const repeated = new Map(
+		[...stepLocations([original])]
+			.filter(({ step }) => step.kind === 'repeat')
+			.map(({ step }) => [step.id, new Set(step.then?.map((child) => child.id))])
+	);
 	function reference(path: string) {
-		const id = referenceParts(path)?.[0];
-		return id ? `${ids.get(id) ?? id}${path.slice(id.length)}` : path;
+		const [id, key, child] = referenceParts(path) ?? [];
+		if (!id) return path;
+		const rest = path.slice(id.length);
+		const last = key === 'previous' && repeated.get(id)?.has(child) && ids.get(child);
+		return `${ids.get(id) ?? id}${last ? rest.replace(lastResult, `.previous.${last}`) : rest}`;
 	}
 	function literal(value: Value['literal']): Value['literal'] {
 		if (typeof value === 'string')
@@ -45,6 +57,17 @@ export function duplicateStep(original: Step): Step {
 	}
 	for (const { step } of stepLocations([copy])) {
 		step.id = ids.get(step.id)!;
+		if (step.repeat?.start)
+			step.repeat.start = Object.fromEntries(
+				Object.entries(step.repeat.start).map(([id, start]) => [
+					ids.get(id) ?? id,
+					ids.get(start) ?? start
+				])
+			);
+		for (const value of Object.values(step.redo_when ?? {})) {
+			if (value.reference) value.reference = reference(value.reference);
+			else value.literal = literal(value.literal);
+		}
 		for (const [key, value] of Object.entries(step.inputs ?? {})) {
 			if (step.kind === 'code' && key === 'code') continue;
 			if (value.reference) value.reference = reference(value.reference);

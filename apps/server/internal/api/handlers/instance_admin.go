@@ -207,6 +207,7 @@ func (h *InstanceAdminHandler) RegisterRoutes(api huma.API) {
 		Middlewares: huma.Middlewares{authMiddleware},
 		Errors:      []int{401, 403},
 	}, h.getAISpend)
+	h.registerAIPrices(api, huma.Middlewares{authMiddleware})
 
 	huma.Register(api, huma.Operation{
 		OperationID: "list-instance-users",

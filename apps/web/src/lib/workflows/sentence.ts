@@ -66,6 +66,8 @@ function stepClause(step: Step, accounts: NamedAccount[]): string {
 			const on = networks(ids.parse(inputs.account_ids?.literal), accounts);
 			return on ? m.workflows_does_draft_for({ networks: on }) : m.workflows_does_draft();
 		}
+		case 'save_idea':
+			return m.workflows_does_save_idea();
 		case 'ai_text':
 			return m.workflows_does_write();
 		case 'ai_router':
@@ -73,6 +75,8 @@ function stepClause(step: Step, accounts: NamedAccount[]): string {
 			return m.workflows_does_decide();
 		case 'condition':
 			return m.workflows_does_check();
+		case 'repeat':
+			return m.workflows_does_repeat();
 		case 'approval':
 			return m.workflows_does_approval();
 		case 'schedule':

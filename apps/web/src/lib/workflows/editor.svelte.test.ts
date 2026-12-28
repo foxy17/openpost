@@ -76,7 +76,8 @@ beforeEach(() => {
 		mode: 'preview',
 		state: 'succeeded',
 		source: {},
-		steps: []
+		steps: [],
+		ai_calls: null
 	};
 	// SAFETY: This public transport fixture returns the declared run or workflow-run list; no other GET is used by these cases.
 	vi.spyOn(client, 'GET').mockImplementation(
@@ -276,6 +277,16 @@ it.each([{ width: 320, scheme: 'dark' }])(
 	}
 );
 
+/** Settings, input and output next to each other need the large view. */
+async function enlarge() {
+	await page.getByRole('button', { name: 'Open large view', exact: true }).click();
+	await expect
+		.element(page.getByRole('button', { name: 'Dock beside canvas', exact: true }))
+		.toBeVisible();
+}
+/** The runs in the list beside the canvas. */
+const listed = (name: RegExp) => page.getByRole('listitem').getByRole('button', { name });
+
 /** From the trigger's test data to the first step, inside the workspace. */
 async function moveToParse() {
 	await page.getByRole('button', { name: 'Next step: Parse sample', exact: true }).click();
@@ -351,26 +362,20 @@ it.each([{ value: 7 }, { value: null }, { value: [true, 'é', { value: null }] }
 	}
 );
 
-it.each([320, 1280])(
-	'updates the saved-run card from the selected newer run at %ipx',
+it.each([390, 1280])(
+	'opens the newest run and updates its card from the newer detail at %ipx',
 	async (width) => {
 		await page.viewport(width, 900);
 		const queued: Run = { ...run, mode: 'test', state: 'queued', revision: 1 };
 		run = { ...queued, state: 'succeeded', revision: 2 };
 		const screen = await openHistory(queued);
-		await screen.getByRole('button', { name: /^Queued/ }).click();
-		await expect.element(screen.getByText('Workflow revision 1 · Test this step')).toBeVisible();
-		await expect.element(screen.getByText('Completed', { exact: true }).last()).toBeVisible();
-		if (width === 1280)
-			await expect.element(screen.getByRole('button', { name: /^Completed/ })).toBeVisible();
-		const back = screen.getByRole('main').getByRole('button', { name: 'Runs', exact: true });
-		await back.click();
-		await expect.element(screen.getByRole('button', { name: /^Completed/ })).toBeVisible();
-		await expect.element(screen.getByRole('button', { name: /^Queued/ })).not.toBeInTheDocument();
-		await screen.getByRole('button', { name: /^Completed/ }).click();
-		back.element().focus();
-		await userEvent.keyboard('{Enter}');
-		await expect.element(screen.getByRole('button', { name: /^Completed/ })).toBeVisible();
+		// The run opens on its canvas. Its summary leads to the rest.
+		await screen.getByRole('button', { name: /^Completed/, expanded: false }).click();
+		await expect.element(page.getByText('Workflow revision 1 · Test this step')).toBeVisible();
+		if (width === 1280) {
+			await expect.element(listed(/^Completed/)).toBeVisible();
+			await expect.element(listed(/^Queued/)).not.toBeInTheDocument();
+		}
 		expect(post).not.toHaveBeenCalled();
 	}
 );
@@ -419,33 +424,10 @@ it('explains retained child states under a cancelled run', async () => {
 		]
 	};
 	const screen = await openHistory();
-	await screen.getByRole('button', { name: /^Cancelled/ }).click();
-	await expect
-		.element(
-			screen.getByText('This run was cancelled. Step states below show the last recorded state.', {
-				exact: true
-			})
-		)
-		.toBeVisible();
-	const stepSummaries = () =>
-		Array.from(document.querySelectorAll('summary'), (summary) =>
-			summary.textContent?.replace(/\s+/g, ' ').trim()
-		);
-	await vi.waitFor(() =>
-		expect(stepSummaries()).toEqual(
-			expect.arrayContaining([
-				// A finished step also says when it finished.
-				expect.stringMatching(/^Parse sample Completed· \d{1,2}:\d{2}/),
-				'Wait Waiting'
-			])
-		)
-	);
-	Array.from(document.querySelectorAll('summary'))
-		.find((summary) => summary.textContent?.replace(/\s+/g, ' ').trim() === 'Wait Waiting')
-		?.focus();
-	await userEvent.keyboard('{Enter}');
-	// The expanded step shows its recorded inputs in the shared data view.
-	await expect.element(screen.getByText('minutes', { exact: true }).first()).toBeVisible();
+	const card = (id: string) => screen.container.querySelector(`[data-id="${id}"] button`);
+	await expect.poll(() => card('parse')?.textContent).toMatch(/Completed/);
+	expect(card('wait')?.textContent).toMatch(/Waiting/);
+	await screen.getByRole('button', { name: /^Cancelled/, expanded: false }).click();
 	await expect
 		.element(
 			screen.getByRole('button', {
@@ -515,6 +497,7 @@ it.each(['test', 'preview'] as const)(
 		const screen = await renderEditor(workflow);
 		screen.container.style.height = '850px';
 		await screen.getByRole('button', { name: /^Parse sample / }).click();
+		await enlarge();
 		if (mode === 'test') await testStep().click();
 		else {
 			await page.getByRole('button', { name: 'Back to canvas', exact: true }).click();
@@ -552,25 +535,14 @@ it.each(['test', 'preview'] as const)(
 	}
 );
 
-it.each([
-	{ mode: 'live' as const, label: 'Live', width: 390 },
-	{ mode: 'test' as const, label: 'Test this step', width: 320 }
-])(
-	'identifies $mode and its revision before opening run history',
-	async ({ mode, label, width }) => {
-		await page.viewport(width, 900);
-		run = { ...run, mode, workflow_revision: 7 };
-		const screen = await openHistory();
-		const card = screen.getByRole('button', { name: /^Completed/ });
-		await expect.element(card).toBeVisible();
-		await expect.element(card.getByText(label, { exact: true })).toBeVisible();
-		await expect.element(card.getByText('Workflow revision 7', { exact: true })).toBeVisible();
-		card.element().focus();
-		await userEvent.keyboard('{Enter}');
-		await expect.element(screen.getByText(`Workflow revision 7 · ${label}`)).toBeVisible();
-		expect(post).not.toHaveBeenCalled();
-	}
-);
+it('names a run that was not live in the list', async () => {
+	await page.viewport(1280, 900);
+	run = { ...run, mode: 'test', workflow_revision: 7 };
+	const screen = await openHistory();
+	await expect.element(listed(/^Completed.*Test this step/)).toBeVisible();
+	await screen.getByRole('button', { name: /^Completed/, expanded: false }).click();
+	await expect.element(screen.getByText('Workflow revision 7 · Test this step')).toBeVisible();
+});
 
 it('edits named routes on a phone while keeping the canvas left to right', async () => {
 	await page.viewport(320, 800);
@@ -666,7 +638,8 @@ it('explains skipped routes from the immutable history snapshot', async () => {
 		]
 	};
 	const screen = await openHistory();
-	await screen.getByRole('button', { name: /^Completed/ }).click();
+	await expect.poll(() => stepButton('router')).toBeTruthy();
+	await userEvent.click(stepButton('router'));
 	for (const text of ['Customer support', '54%', '8%', 'Too close to the next route', 'Skipped'])
 		await expect.element(screen.getByText(text, { exact: true }).first()).toBeVisible();
 });
@@ -699,6 +672,8 @@ it('opens a step over the canvas and gives the keyboard back to its node', async
 	await openLayout(twoSteps);
 	await userEvent.click(stepButton('pause'));
 	const dialog = workspaceFor('Cool off');
+	await expect.element(dialog.getByRole('button', { name: 'Input', exact: true })).toBeVisible();
+	await enlarge();
 	await expect.element(dialog.getByRole('region', { name: 'Input', exact: true })).toBeVisible();
 	await expect.element(dialog.getByRole('region', { name: 'Output', exact: true })).toBeVisible();
 	// Typing in a field is never a canvas shortcut.
@@ -749,6 +724,7 @@ it('adds a value to the field used last, by press, by key and at the place it is
 		}
 	});
 	await userEvent.click(stepButton('parse'));
+	await enlarge();
 	await expect.element(postText()).toHaveTextContent('Read this');
 	value('source.title').focus();
 	await userEvent.keyboard('{Enter}');
@@ -785,9 +761,7 @@ it('lets Escape close the variable suggestions before the workspace', async () =
 	await expect.element(suggestions).toBeVisible();
 	await userEvent.keyboard('{Escape}');
 	await expect.element(suggestions).not.toBeInTheDocument();
-	// A closing dialog stays on screen for a moment, so its state is what counts.
-	await new Promise((resolve) => setTimeout(resolve, 100));
-	expect(workspaceFor('Parse sample').element().getAttribute('data-state')).toBe('open');
+	await expect.element(workspaceFor('Parse sample')).toBeVisible();
 	await userEvent.keyboard('{Escape}');
 	await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
 });
@@ -835,6 +809,7 @@ it('keeps what each step gave and feeds it to the next one', async () => {
 	await openLayout(workflow);
 	await userEvent.click(stepButton('shape'));
 	await expect.element(workspaceFor('Shape it')).toBeVisible();
+	await enlarge();
 	await userEvent.keyboard('{Control>}{Enter}{/Control}');
 	// Its input is still unknown, so the test says which step comes first.
 	expect(post).not.toHaveBeenCalled();
@@ -896,6 +871,7 @@ it('opens a step with what it received and gave in the last run', async () => {
 	await openLayout();
 	await userEvent.click(stepButton('parse'));
 	await expect.element(workspaceFor('Parse sample')).toBeVisible();
+	await enlarge();
 	await expect
 		.element(page.getByRole('region', { name: 'Input', exact: true }).getByText('Kiln news'))
 		.toBeVisible();
@@ -908,6 +884,7 @@ it('remembers the pane widths, and shows one pane at a time on a phone', async (
 	await page.viewport(1280, 900);
 	const { screen } = await openLayout(twoSteps);
 	await userEvent.click(stepButton('parse'));
+	await enlarge();
 	const handle = page.getByRole('separator', { name: 'Resize input', exact: true });
 	const before = Number(handle.element().getAttribute('aria-valuenow'));
 	handle.element().focus();
@@ -917,6 +894,7 @@ it('remembers the pane widths, and shows one pane at a time on a phone', async (
 	await screen.unmount();
 	await openLayout(twoSteps);
 	await userEvent.click(stepButton('parse'));
+	await enlarge();
 	await expect.element(handle).toHaveAttribute('aria-valuenow', String(widened));
 	await page.viewport(390, 780);
 	await expect.element(postText()).toBeVisible();
@@ -928,4 +906,95 @@ it('remembers the pane widths, and shows one pane at a time on a phone', async (
 	await userEvent.click(value('source.title'));
 	await expect.element(postText()).toHaveFocus();
 	await expect.element(input).not.toBeInTheDocument();
+});
+
+it('tests the step it was asked to, whatever is opened while saving', async () => {
+	await page.viewport(1280, 900);
+	const put = Promise.withResolvers<void>();
+	const workflow = structuredClone(twoSteps);
+	workflow.definition.steps!.push({
+		id: 'other',
+		name: 'Other',
+		kind: 'parse_json',
+		inputs: { text: { literal: '{}' } }
+	});
+	vi.spyOn(client, 'PUT').mockImplementation(async () => {
+		await put.promise;
+		// SAFETY: The save answers with the complete declared Workflow.
+		return { data: { ...workflow, revision: 2 }, response: new Response() } as never;
+	});
+	await openLayout(workflow);
+	await userEvent.click(stepButton('parse'));
+	await postText().fill('{"value":2}');
+	await testStep().click();
+	await userEvent.click(stepButton('other'));
+	put.resolve();
+	await expect.poll(() => post.mock.calls.length).toBe(1);
+	expect(post.mock.lastCall).toMatchObject([
+		'/workflows/{id}/test-node',
+		{ body: { step_id: 'parse' } }
+	]);
+	await expect.element(postText()).toBeVisible();
+});
+
+it('stays on the chosen run while a step test is on its way', async () => {
+	await page.viewport(1280, 900);
+	const older: Run = { ...run, id: 'older', state: 'cancelled' };
+	const answer = Promise.withResolvers<void>();
+	await openLayout(twoSteps);
+	// SAFETY: Both history endpoints return typed Run fixtures.
+	vi.mocked(client.GET).mockImplementation(
+		async (path) =>
+			({
+				data: path === '/workflow-run-summaries' ? [run, older] : older,
+				response: new Response()
+			}) as never
+	);
+	post.mockImplementation(async () => {
+		await answer.promise;
+		// SAFETY: The test answers with the complete declared Run.
+		return { data: { ...run, id: 'tested', mode: 'test' }, response: new Response() } as never;
+	});
+	await userEvent.click(stepButton('parse'));
+	await testStep().click();
+	await page.getByRole('tab', { name: 'Runs', exact: true }).click();
+	await listed(/^Cancelled/).click();
+	answer.resolve();
+	await expect.poll(() => post.mock.calls.length).toBe(1);
+	await expect.element(listed(/^Cancelled/)).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('never changes the draft from a run', async () => {
+	await page.viewport(1280, 900);
+	await openLayout(twoSteps);
+	await userEvent.click(stepButton('pause'));
+	await page.getByRole('textbox', { name: 'Step name', exact: true }).fill('Rest');
+	await userEvent.keyboard('{Escape}');
+	const undo = page.getByRole('button', { name: 'Undo', exact: true });
+	await expect.element(undo).toBeEnabled();
+	await page.getByRole('tab', { name: 'Runs', exact: true }).click();
+	await expect.element(undo).toBeDisabled();
+	await page.getByRole('tab', { name: 'Editor', exact: true }).click();
+	await expect.element(undo).toBeEnabled();
+});
+
+it('offers another try when a run cannot be loaded', async () => {
+	await page.viewport(1280, 900);
+	let fail = true;
+	const screen = await renderEditor();
+	vi.mocked(client.GET).mockImplementation(async (path) => {
+		const listing = path === '/workflow-run-summaries';
+		// SAFETY: The list holds a complete Run fixture; the detail fails once and then answers with it.
+		return (
+			fail && !listing
+				? { error: { detail: 'No run today' }, response: new Response(null, { status: 404 }) }
+				: { data: listing ? [run] : run, response: new Response() }
+		) as never;
+	});
+	await screen.getByRole('tab', { name: 'Runs', exact: true }).click();
+	const again = screen.getByRole('button', { name: 'Try again', exact: true });
+	await expect.element(again).toBeVisible();
+	fail = false;
+	await again.click();
+	await expect.poll(() => stepButton('parse')).toBeTruthy();
 });

@@ -7,12 +7,21 @@ import { openPostQueryPolicy, queryStaleTime } from "./policies";
 export type Workflow = components["schemas"]["Workflow"];
 export type WorkflowRun = components["schemas"]["WorkflowRun"];
 export type WorkflowRunSummary = components["schemas"]["WorkflowRunSummary"];
+export type WorkflowAICall = components["schemas"]["WorkflowAICall"];
+export type WorkflowAICost = components["schemas"]["WorkflowAICost"];
 export interface WorkflowRunSummaryQueryAPI {
   runSummaries(
     workspaceID: string,
     workflowID: string,
     signal: AbortSignal,
   ): Promise<WorkflowRunSummary[]>;
+}
+export interface WorkflowAICostQueryAPI {
+  monthAICost(
+    workspaceID: string,
+    workflowID: string,
+    signal: AbortSignal,
+  ): Promise<WorkflowAICost>;
 }
 export type WorkflowConnection = components["schemas"]["WorkflowConnection"];
 export interface WorkflowQueryAPI {
@@ -29,6 +38,8 @@ export const workflowQueryKeys = {
   runs: (ws: string, id = "") => openPostWorkspaceKey(ws, "workflows", "runs", id),
   runSummaries: (ws: string, id = "") =>
     openPostWorkspaceKey(ws, "workflows", "runs", id, "summaries"),
+  monthAICost: (ws: string, id: string) =>
+    openPostWorkspaceKey(ws, "workflows", "runs", id, "month-ai-cost"),
   run: (ws: string, id: string) => openPostWorkspaceKey(ws, "workflows", "run", id),
   connections: (ws: string) => openPostWorkspaceKey(ws, "workflows", "connections"),
 };
@@ -81,6 +92,20 @@ export function workflowRunSummariesQueryOptions(
   };
 }
 
+export function workflowMonthAICostQueryOptions(
+  api: WorkflowAICostQueryAPI,
+  ws: string,
+  id: string,
+) {
+  const queryKey = workflowQueryKeys.monthAICost(ws, id);
+  return {
+    ...openPostQueryPolicy(queryStaleTime),
+    queryKey,
+    enabled: Boolean(ws && id),
+    queryFn: ({ signal }: QueryFunctionContext<typeof queryKey>) => api.monthAICost(ws, id, signal),
+  };
+}
+
 export function workflowRunQueryOptions(api: WorkflowQueryAPI, ws: string, id: string) {
   const queryKey = workflowQueryKeys.run(ws, id);
   return {
@@ -108,12 +133,15 @@ function reconcileWorkflowRun(client: QueryClient, workspaceID: string, incoming
   const detailKey = workflowQueryKeys.run(workspaceID, incoming.id);
   const current = client.getQueryData<WorkflowRun>(detailKey);
   // Durable state/step writes increment revision. Equal-revision reads remain authoritative, including lease acquisition changing queued to running.
-  const run =
-    current?.workspace_id === workspaceID &&
-    current.workflow_id === incoming.workflow_id &&
-    current.revision > incoming.revision
+  const known =
+    current?.workspace_id === workspaceID && current.workflow_id === incoming.workflow_id
       ? current
-      : incoming;
+      : undefined;
+  const run =
+    known && known.revision > incoming.revision
+      ? known
+      : // Lists and actions answer without the paid calls. Keep the ones already read.
+        { ...incoming, ai_calls: incoming.ai_calls ?? known?.ai_calls ?? null };
   client.setQueryData(detailKey, run);
   for (const key of [
     workflowQueryKeys.runs(workspaceID),
@@ -141,8 +169,25 @@ function reconcileWorkflowRun(client: QueryClient, workspaceID: string, incoming
 }
 
 function summarizeWorkflowRun(run: WorkflowRun): WorkflowRunSummary {
-  const { source: _source, steps, ...summary } = run;
-  return { ...summary, steps: (steps ?? []).map(({ step_id, state }) => ({ step_id, state })) };
+  const { source: _source, steps, ai_calls, ...summary } = run;
+  return {
+    ...summary,
+    ...(ai_calls && { ai_cost: addAICalls(ai_calls) }),
+    steps: (steps ?? []).map(({ step_id, state, round }) => ({
+      step_id,
+      state,
+      ...(round && { round }),
+    })),
+  };
+}
+
+export function addAICalls(calls: readonly WorkflowAICall[]): WorkflowAICost {
+  return {
+    calls: calls.length,
+    unpriced: calls.filter((call) => call.cost_usd === undefined).length,
+    estimated: calls.some((call) => call.cost_source === "estimated"),
+    cost_usd: calls.reduce((sum, call) => sum + (call.cost_usd ?? 0), 0),
+  };
 }
 
 function summaryKeys(workspaceID: string, workflowID: string) {
@@ -179,7 +224,12 @@ function updateWorkflowRunSummaries(
   for (const key of summaryKeys(workspaceID, run.workflow_id)) {
     client.setQueryData<WorkflowRunSummary[]>(key, (runs) =>
       runs?.map((listed) =>
-        sameRun(listed, run) && listed.revision <= run.revision ? run : listed,
+        sameRun(listed, run) && listed.revision <= run.revision
+          ? {
+              ...run,
+              ...((run.ai_cost ?? listed.ai_cost) && { ai_cost: run.ai_cost ?? listed.ai_cost }),
+            }
+          : listed,
       ),
     );
   }

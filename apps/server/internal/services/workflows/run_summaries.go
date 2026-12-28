@@ -27,11 +27,13 @@ type WorkflowRunSummary struct {
 	WakeAt           *time.Time            `json:"wake_at,omitempty"`
 	CreatedAt        time.Time             `json:"created_at"`
 	UpdatedAt        time.Time             `json:"updated_at"`
+	AICost           *WorkflowAICost       `json:"ai_cost,omitempty"`
 }
 
 type WorkflowStepSummary struct {
 	StepID string `json:"step_id"`
 	State  string `json:"state"`
+	Round  int    `json:"round,omitempty"`
 }
 
 func (s *Service) RunSummaries(ctx context.Context, actor workspaceaccess.ActorFacts, workspaceID, workflowID string) ([]WorkflowRunSummary, error) {
@@ -40,15 +42,23 @@ func (s *Service) RunSummaries(ctx context.Context, actor workspaceaccess.ActorF
 	query := s.db.NewSelect().
 		Column("id", "workflow_id", "workspace_id", "workflow_name", "workflow_revision", "mode", "state", "revision", "definition_json", "current_step_id", "error", "wake_at", "created_at", "updated_at").
 		ColumnExpr(`(SELECT COALESCE(jsonb_agg(CASE WHEN jsonb_typeof(value) = 'object'
-   THEN jsonb_build_object('step_id', value->'step_id', 'state', value->'state') ELSE value END ORDER BY position), '[]'::jsonb)
+   THEN jsonb_build_object('step_id', value->'step_id', 'state', value->'state', 'round', COALESCE(value->'round', '0'::jsonb)) ELSE value END ORDER BY position), '[]'::jsonb)
    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(results_json) = 'null' THEN '[]'::jsonb ELSE results_json END) WITH ORDINALITY AS result(value, position)) AS results_json`)
 	records, err := s.listRuns(ctx, actor, workspaceID, workflowID, query)
 	if err != nil {
 		return nil, err
 	}
+	ids := make([]string, len(records))
+	for i, record := range records {
+		ids[i] = record.ID
+	}
+	costs, err := s.runAICosts(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	result := make([]WorkflowRunSummary, 0, len(records))
 	for _, record := range records {
-		run := WorkflowRunSummary{ID: record.ID, WorkflowID: record.WorkflowID, WorkspaceID: record.WorkspaceID, WorkflowName: record.WorkflowName, WorkflowRevision: record.WorkflowRevision, Mode: record.Mode, State: record.State, Revision: record.Revision, CurrentStepID: record.CurrentStepID, Error: record.Error, WakeAt: record.WakeAt, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt}
+		run := WorkflowRunSummary{ID: record.ID, WorkflowID: record.WorkflowID, WorkspaceID: record.WorkspaceID, WorkflowName: record.WorkflowName, WorkflowRevision: record.WorkflowRevision, Mode: record.Mode, State: record.State, Revision: record.Revision, CurrentStepID: record.CurrentStepID, Error: record.Error, WakeAt: record.WakeAt, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt, AICost: new(costs[record.ID])}
 		if err := json.Unmarshal([]byte(record.DefinitionJSON), &run.Definition); err != nil {
 			return nil, fmt.Errorf("decode workflow run definition: %w", err)
 		}

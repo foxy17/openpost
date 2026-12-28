@@ -1,12 +1,18 @@
 <script lang="ts">
-	import { z } from 'zod';
+	import { resolveAppPath } from '#lib/app-path.ts';
+	import { savedLink } from './save-idea';
+	import { costSummary, stepUsage } from './ai-cost';
 	import type { SocialAccount } from '#lib/api/client.ts';
 	import { untrack } from 'svelte';
 	import { createQuery } from '@tanstack/svelte-query';
 	import {
+		addAICalls,
+		workflowMonthAICostQueryOptions,
 		workflowQueryOptions,
 		workflowRunQueryOptions,
-		openPostQueryKeys
+		openPostQueryKeys,
+		scratchpadKey,
+		workflowQueryKeys
 	} from '@openpost/query-catalog';
 	import { queryClient } from '#lib/query/client.ts';
 	import { ui } from '#lib/stores/ui.svelte.ts';
@@ -47,17 +53,19 @@
 		runID,
 		accounts,
 		linked = false,
+		brief = false,
 		onrun
 	}: {
 		workspaceID: string;
 		runID: string;
+		/** Beside a canvas that shows the steps already, only the failed one is repeated. */
+		brief?: boolean;
 		accounts: SocialAccount[];
 		/** Links the title to the workflow, where the run is shown away from it. */
 		linked?: boolean;
 		/** Opens a run this inspector started by retrying. */
 		onrun?: (id: string) => void;
 	} = $props();
-	const usageSchema = z.object({ total_tokens: z.number(), cost_usd: z.number().nullish() });
 	const canAdmin = $derived(workspaceCtx.currentWorkspace?.role === 'admin');
 	const runQuery = createQuery(() => ({
 		...workflowRunQueryOptions(workflowQueryAPI, workspaceID, runID),
@@ -65,6 +73,12 @@
 			query.state.data && runFinished(query.state.data.state) ? false : 3000
 	}));
 	const run = $derived(runQuery.data);
+	const monthCost = createQuery(() => ({
+		...workflowMonthAICostQueryOptions(workflowQueryAPI, workspaceID, run?.workflow_id ?? ''),
+		enabled: Boolean(run?.ai_calls?.length)
+	}));
+	const cost = $derived(costSummary(run?.ai_calls ? addAICalls(run.ai_calls) : undefined));
+	const month = $derived(costSummary(monthCost.data));
 	let refreshedRun = '';
 	$effect(() => {
 		if (
@@ -83,6 +97,10 @@
 				refetchType: 'none'
 			});
 			ui.invalidatePublications({ workspaceId: workspaceID });
+			void queryClient.invalidateQueries({ queryKey: scratchpadKey(workspaceID) });
+			void queryClient.invalidateQueries({
+				queryKey: workflowQueryKeys.monthAICost(workspaceID, run.workflow_id)
+			});
 		});
 	});
 	const approval = $derived(
@@ -103,7 +121,11 @@
 	const retryable = $derived(Boolean(run && canRetryRun(run, workspaceCtx.currentWorkspace?.role)));
 	// A stopped run leaves the steps after it untouched. Say so instead of ending the list early.
 	const unreached = $derived.by(() => {
-		if (!run || !['failed', 'awaiting_approval', 'waiting', 'cancelled'].includes(run.state))
+		if (
+			!run ||
+			brief ||
+			!['failed', 'awaiting_approval', 'waiting', 'cancelled'].includes(run.state)
+		)
 			return [];
 		const last = run.steps?.at(-1);
 		const here = last && locateStep(run.definition.steps, last.step_id);
@@ -115,6 +137,7 @@
 	const corrected = $derived(correction.run === run?.id ? correction.text : (startedWith ?? ''));
 	const problem = $derived(correction.run === run?.id ? correction.problem : '');
 	const failedStep = $derived(run?.steps?.find((step) => step.state === 'failed'));
+	const listed = $derived((run?.steps ?? []).filter((step) => !brief || step === failedStep));
 	const runError = $derived.by(() => {
 		if (!run?.error) return undefined;
 		if (startedWith !== undefined) return { message: jsonProblem(startedWith) };
@@ -215,6 +238,11 @@
 						.filter(Boolean)
 						.join(' · ')}
 				</p>
+				{#if cost}<p class="mt-1 text-xs text-muted-foreground">
+						{m.workflows_cost_run({ cost })}{#if month}<br />{m.workflows_cost_month({
+								cost: month
+							})}{/if}
+					</p>{/if}
 			</div>
 			<div class="flex flex-wrap gap-2">
 				{#if ['queued', 'running', 'waiting', 'awaiting_approval'].includes(run.state)}<Button
@@ -239,7 +267,7 @@
 				tone="info"
 				message={m.workflows_run_preview_notice()}
 			/>{/if}
-		{#if run.state === 'cancelled' && run.steps?.length}<InlineNotice
+		{#if run.state === 'cancelled' && listed.length}<InlineNotice
 				tone="info"
 				message={m.workflows_cancelled_history_notice()}
 			/>{/if}
@@ -262,23 +290,11 @@
 				<RunApproval {workspaceID} {run} {publicationID} {accounts} />
 			</div>
 		{/if}
-		{#if run.steps?.length}<div class="divide-y border-y">
-				{#each run.steps as step (step.step_id)}
+		{#if listed.length}<div class="divide-y border-y">
+				{#each listed as step (`${step.step_id}#${step.round ?? 0}`)}
 					{@const entry = actions[step.kind as keyof typeof actions]}
-					{@const usage = usageSchema.safeParse(step.output?.usage)}
-					{@const postID =
-						run.mode === 'live'
-							? z
-									.string()
-									.catch('')
-									.parse(
-										step.kind === 'schedule'
-											? step.inputs?.publication_id
-											: step.kind === 'create_draft' || step.kind === 'build_draft'
-												? step.output?.id
-												: undefined
-									)
-							: ''}
+					{@const usage = stepUsage(run, step)}
+					{@const link = savedLink(step)}
 					<div class="flex gap-3 py-2">
 						<span class="mt-1.5"
 							><NodeIcon
@@ -288,7 +304,9 @@
 							/></span
 						>
 						<Disclosure
-							summary={stepDisplayName(step)}
+							summary={step.round
+								? `${stepDisplayName(step)} · ${m.workflows_round({ number: step.round })}`
+								: stepDisplayName(step)}
 							class="min-w-0 flex-1"
 							open={step.kind === 'ai_router' || step.state === 'failed'}
 						>
@@ -313,23 +331,20 @@
 										step={findStep(run.definition.steps, step.step_id)}
 										output={step.output}
 									/>{/if}
-								{#if usage.success}<p class="mt-2 text-xs text-muted-foreground">
-										{m.workflows_usage_tokens({
-											count: usage.data.total_tokens
-										})}{#if usage.data.cost_usd != null}
-											· {m.workflows_usage_cost({ amount: usage.data.cost_usd.toFixed(6) })}{/if}
-									</p>{/if}
+								{#if usage}<p class="mt-2 text-xs text-muted-foreground">{usage}</p>{/if}
 								{#if step.error && step.error !== run.error}<p
 										class="mt-3 text-sm text-destructive"
 									>
 										{describeRunError(step.error).message}
 									</p>{/if}
-								{#if postID}<Button
+								{#if link}<Button
 										class="mt-3"
 										size="sm"
 										variant="outline"
-										href={`/publications/${encodeURIComponent(postID)}`}
-										>{m.workflows_edit()}</Button
+										href={resolveAppPath(link)}
+										>{step.kind === 'save_idea'
+											? m.video_editor_export_open()
+											: m.workflows_edit()}</Button
 									>{/if}
 								{#if run.state === 'failed' && step.state === 'failed'}<Disclosure
 										summary={m.common_details()}>{@render stepValues(step)}</Disclosure
@@ -352,7 +367,7 @@
 					</div>
 				{/each}
 			</div>
-		{:else}<p class="text-sm text-muted-foreground">
+		{:else if !run.steps?.length}<p class="text-sm text-muted-foreground">
 				{run.state === 'queued' ? m.workflows_queued_help() : m.workflows_no_step_data()}
 			</p>{/if}
 	{/if}

@@ -3,6 +3,7 @@
 	import { readQueryErrorMessage } from '#lib/query/error-message.ts';
 	import { Button } from '@openpost/ui/components/button';
 	import InlineNotice from '#lib/components/inline-notice.svelte';
+	import AIPrices from './AIPrices.svelte';
 	import AISpend from './AISpend.svelte';
 	import ProviderHealth from './ProviderHealth.svelte';
 	import InstanceAdminOverview from '#lib/components/instance-admin-overview.svelte';
@@ -77,6 +78,7 @@
 	<InstanceAdminOverview />
 	{#if active && userID}
 		<AISpend {userID} />
+		<AIPrices {userID} />
 	{/if}
 	{#if hosted && active && userID}
 		<ProviderHealth {userID} />

@@ -47,6 +47,7 @@ import (
 	"github.com/openpost/backend/internal/services/accountfeatures"
 	accountpreflightservice "github.com/openpost/backend/internal/services/accountpreflight"
 	"github.com/openpost/backend/internal/services/accountprovisioning"
+	"github.com/openpost/backend/internal/services/aiprices"
 	"github.com/openpost/backend/internal/services/aiprompts"
 	"github.com/openpost/backend/internal/services/aiusage"
 	analyticsservice "github.com/openpost/backend/internal/services/analytics"
@@ -1277,6 +1278,9 @@ func main() {
 	var inboxBackground *inboxProcess
 	if worker != nil {
 		go worker.Start(workerCtx)
+		if cfg.WorkflowsAIEnabled {
+			go aiprices.New(db).Run(workerCtx)
+		}
 		for _, laneWorker := range laneWorkers {
 			go laneWorker.Start(workerCtx)
 		}

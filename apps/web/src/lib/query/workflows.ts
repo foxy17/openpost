@@ -1,4 +1,8 @@
-import type { WorkflowQueryAPI, WorkflowRunSummaryQueryAPI } from '@openpost/query-catalog';
+import type {
+	WorkflowAICostQueryAPI,
+	WorkflowQueryAPI,
+	WorkflowRunSummaryQueryAPI
+} from '@openpost/query-catalog';
 import { client } from '#lib/api/client.ts';
 import { queryGET } from './transport';
 import { m } from '#lib/paraglide/messages.js';
@@ -8,7 +12,9 @@ export function runsWaitingForApproval(runs: { state: string }[] | undefined): n
 	return runs?.filter((run) => run.state === 'awaiting_approval').length ?? 0;
 }
 
-export const workflowQueryAPI: WorkflowQueryAPI & WorkflowRunSummaryQueryAPI = {
+export const workflowQueryAPI: WorkflowQueryAPI &
+	WorkflowRunSummaryQueryAPI &
+	WorkflowAICostQueryAPI = {
 	async list(ws, signal) {
 		const { data } = await queryGET({
 			signal,
@@ -53,6 +59,18 @@ export const workflowQueryAPI: WorkflowQueryAPI & WorkflowRunSummaryQueryAPI = {
 				})
 		});
 		return data ?? [];
+	},
+	async monthAICost(ws, id, signal) {
+		const { data } = await queryGET({
+			signal,
+			fallback: m.workflows_load_failed(),
+			request: (signal) =>
+				client.GET('/workflows/{id}/ai-cost', {
+					params: { query: { workspace_id: ws }, path: { id } },
+					signal
+				})
+		});
+		return data;
 	},
 	async run(ws, id, signal) {
 		const { data } = await queryGET({

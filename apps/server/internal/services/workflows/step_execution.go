@@ -19,18 +19,15 @@ type stepProgress struct {
 // The resolved inputs and relative times commit before native effects. A worker
 // replay uses the original request, even if time or source data has changed.
 func (s *Service) prepareRunStep(ctx context.Context, record runRecord, run *Run, step Step) (int, bool, error) {
-	values := map[string]any{"source": run.Source}
+	round := currentRound(run.Steps)
 	for i, result := range run.Steps {
-		if result.StepID == step.ID {
+		if result.StepID == step.ID && result.Round == round {
 			return i, true, nil
-		}
-		if result.State == StateSucceeded {
-			values[result.StepID] = result.Output
 		}
 	}
 	now := time.Now().UTC()
-	inputs, inputErr := resolveInputs(step, values)
-	result := StepResult{StepID: step.ID, Kind: step.Kind, Name: step.Name, State: StateRunning, Inputs: inputs, Output: map[string]any{}, StartedAt: now}
+	inputs, inputErr := resolveInputs(step, stepValues(run))
+	result := StepResult{StepID: step.ID, Kind: step.Kind, Name: step.Name, State: StateRunning, Inputs: inputs, Output: map[string]any{}, Round: round, StartedAt: now}
 	if inputErr != nil {
 		result.Error = inputErr.Error()
 	} else {
@@ -109,7 +106,7 @@ func (s *Service) evaluateExternalStep(ctx context.Context, record runRecord, au
 	case record.Mode == ModePreview:
 		progress.result.Output = map[string]any{"preview": true, "text": textInput(progress.result.Inputs, "text"), "matched": true, "probability": 0.75, "reason": "", "body": map[string]any{}, "status": 200}
 	default:
-		output, err := s.externalEffect(ctx, record, step, progress.result.Inputs)
+		output, err := s.externalEffect(ctx, record, forRound(step, progress.result.Round), progress.result.Inputs)
 		progress.result.Output = output
 		if err != nil {
 			return progress, err

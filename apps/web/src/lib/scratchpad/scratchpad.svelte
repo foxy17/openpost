@@ -157,9 +157,10 @@
 	let opportunities = $state.raw<PublicationOpportunity[]>([]);
 	const controller = new AbortController();
 	onDestroy(() => controller.abort());
-	let filter = $state<'notes' | 'sources'>('notes');
+	let filter = $state<'notes' | 'videos' | 'sources'>('notes');
 	const tabs = $derived([
 		{ key: 'notes', label: m.compose_ai_context_notes() },
+		{ key: 'videos', label: m.common_videos() },
 		{ key: 'sources', label: m.create_work_sources() }
 	] as const);
 	const picked = $derived(search.trim() ? '' : filter);
@@ -178,7 +179,8 @@
 							.join(' ')
 							.toLocaleLowerCase()
 							.includes(q)
-					: !n.publication_id && (filter === 'notes' || isInspiration(n))
+					: !n.publication_id &&
+						(filter === 'notes' || (filter === 'videos' ? n.kind === 'video' : isInspiration(n)))
 			)
 			.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
 	});
@@ -625,7 +627,9 @@
 							? m.scratchpad_no_results()
 							: filter === 'sources'
 								? m.scratchpad_empty_links()
-								: m.scratchpad_empty()}
+								: filter === 'videos'
+									? m.scratchpad_empty_videos()
+									: m.scratchpad_empty()}
 						picture={search.trim() ? undefined : notesPicture}
 					/>
 				{/if}

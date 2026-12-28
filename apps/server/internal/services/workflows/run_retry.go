@@ -76,11 +76,9 @@ func (s *Service) retryFromFailedStep(ctx context.Context, record workflowRecord
 	if len(remaining) == 0 {
 		return Run{}, ErrState
 	}
-	results := []StepResult{}
-	for _, result := range run.Steps {
-		if result.State == StateSucceeded && result.StepID != remaining[0].ID {
-			results = append(results, result)
-		}
+	if ranOutOfRounds(run.Steps, remaining[0]) {
+		return Run{}, invalid(remaining[0].Name + " used all its rounds; run the workflow again to start over")
 	}
+	results := resumableResults(run.Steps, remaining[0])
 	return s.admitRun(ctx, record, run.Definition, authority, original.Mode, original.SourceJSON, runSeed{remaining: remaining, results: results, revision: original.WorkflowRevision})
 }

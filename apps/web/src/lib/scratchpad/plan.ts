@@ -3,6 +3,7 @@ import type { ScratchpadItem } from '@openpost/query-catalog';
 // Inspiration is someone else's material. An annotation alone does not make it a post.
 export function isInspiration(note: ScratchpadItem) {
 	return (
+		note.kind !== 'video' &&
 		!note.publication_id &&
 		!note.draft_text?.trim() &&
 		Boolean(note.source_url || note.source_excerpt)

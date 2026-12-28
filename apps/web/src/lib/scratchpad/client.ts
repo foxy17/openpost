@@ -28,6 +28,7 @@ type DayChange = components['schemas']['ScratchpadPlanChange'];
 export function editInput(item: ScratchpadItem): Input {
 	const {
 		workspace_id,
+		kind,
 		text,
 		draft_text,
 		source_author,
@@ -40,6 +41,7 @@ export function editInput(item: ScratchpadItem): Input {
 	} = item;
 	return {
 		workspace_id,
+		kind,
 		text,
 		draft_text,
 		source_author,

@@ -63,6 +63,8 @@ type definitionValidator struct {
 	seen     map[string]bool
 	count    int
 	complete bool
+	// bodyDepth is the depth of the surrounding Repeat block's steps, or zero.
+	bodyDepth int
 }
 
 func (v *definitionValidator) walk(steps []Step, available map[string]bool, depth int) error {
@@ -78,21 +80,28 @@ func (v *definitionValidator) walk(steps []Step, available map[string]bool, dept
 			return invalid("each step needs a unique, stable ID")
 		}
 		v.seen[step.ID] = true
-		if err := validateStep(step, available, v.complete); err != nil {
+		if err := v.validatePlacement(step, depth); err != nil {
 			return err
 		}
-		available[step.ID] = true
-		for _, field := range outputFields(step) {
-			separator := "."
-			if strings.HasPrefix(field, "[") {
-				separator = ""
+		scope, branches := available, step.Branches()
+		if step.Kind == KindRepeat {
+			var err error
+			if scope, err = v.validateBody(step, available, depth); err != nil {
+				return err
 			}
-			available[step.ID+separator+field] = true
+			for _, child := range step.Then {
+				offerOutputs(available, child)
+			}
+			branches = [][]Step{step.Else}
 		}
+		if err := validateStep(step, scope, v.complete); err != nil {
+			return err
+		}
+		offerOutputs(available, step)
 		if step.Fallback == "review" && !v.comment && v.complete {
 			return invalid("Inbox review requires a comment trigger")
 		}
-		for _, branch := range step.Branches() {
+		for _, branch := range branches {
 			if len(branch) > 0 {
 				if err := v.walk(branch, maps.Clone(available), depth+1); err != nil {
 					return err
@@ -102,6 +111,15 @@ func (v *definitionValidator) walk(steps []Step, available map[string]bool, dept
 	}
 	return nil
 }
+
+// offerOutputs lets later steps reference this step's results.
+func offerOutputs(available map[string]bool, step Step) {
+	available[step.ID] = true
+	for _, field := range outputFields(step) {
+		available[joinField(step.ID, field)] = true
+	}
+}
+
 func validateStep(step Step, available map[string]bool, complete bool) error {
 	if _, supported := requiredInputs[step.Kind]; !supported {
 		return invalid("unsupported step kind")
@@ -137,7 +155,7 @@ func validateStep(step Step, available map[string]bool, complete bool) error {
 	return validateRequiredInputs(step)
 }
 func validateBranches(step Step, complete bool) error {
-	if step.Kind != KindCondition && step.Kind != KindAIDecision && (len(step.Then) > 0 || len(step.Else) > 0) {
+	if step.Kind != KindCondition && step.Kind != KindAIDecision && step.Kind != KindRepeat && (len(step.Then) > 0 || len(step.Else) > 0) {
 		return invalid("only conditions can contain branches")
 	}
 	return validateRouter(step, complete)
@@ -255,17 +273,26 @@ var requiredInputs = map[string][]string{
 	KindDraft: {"text"}, KindBuild: {"text"}, KindApproval: {"publication_id"}, KindSchedule: {"publication_id", "revision", "minutes"},
 	KindHTTP: {"url", "method"}, KindCode: {"code"}, KindAIText: {"text"}, KindAIDecision: {"text", "instructions"}, KindAIRouter: {"text"}, KindFields: {"fields"}, KindText: {"text", "operation"}, KindJSON: {"text"}, KindFilter: {"items", "field", "operator", "right"}, KindSort: {"items", "field"}, KindLimit: {"items", "limit"}, KindMerge: {"first", "second"}, KindDate: {"date", "format"}, KindURL: {"url", "campaign", "source", "medium"}, KindFeed: {"url"},
 	KindPrivateReply: {"engagement_id", "text", "delivery"}, KindCommentHandoff: {"engagement_id"}, KindCommentReply: {"engagement_id", "text", "delivery"}, KindReply: {"rendition_id", "text"}, KindWait: {"minutes"}, KindCondition: {"left", "operator", "right"}, KindMetrics: {"rendition_id"},
-	KindCreateLink: {"destination"}, KindLinkReport: {},
+	KindCreateLink: {"destination"}, KindLinkReport: {}, KindRepeat: {}, KindSaveIdea: {"text"},
 }
 
 func validateRequiredInputs(step Step) error {
 	if _, repeat := step.Inputs["source_publication_id"]; step.Kind == KindDraft && repeat {
 		return validateRepeatSource(step)
 	}
-	for _, field := range requiredInputs[step.Kind] {
-		binding, exists := step.Inputs[field]
+	if step.Kind == KindSaveIdea {
+		if kind, set := step.Inputs["type"]; set && kind.Literal != "video" && kind.Literal != "note" {
+			return invalid(step.Name + ": choose video or note")
+		}
+	}
+	return requireInputs(step.Name, step.Inputs, requiredInputs[step.Kind])
+}
+
+func requireInputs(name string, inputs map[string]Value, fields []string) error {
+	for _, field := range fields {
+		binding, exists := inputs[field]
 		if !exists || (binding.Reference == "" && (binding.Literal == nil || isEmptyText(binding.Literal))) {
-			return invalid(step.Name + ": configure " + field)
+			return invalid(name + ": configure " + field)
 		}
 	}
 	return nil
@@ -405,6 +432,7 @@ var stepOutputFields = map[string][]string{
 	KindApproval:     {"publication_id", "revision", "text", "title", "approved"},
 	KindMetrics:      {"likes", "comments", "impressions", "observed_at"},
 	KindCondition:    {"matched"},
+	KindRepeat:       {"passed", "rounds", "feedback"},
 	KindAIText:       {"text", "usage.*"},
 	KindAIDecision:   {"matched", "probability", "reason", "usage.*"},
 	KindHTTP:         {"status", "body.*", "headers.*"},
@@ -422,8 +450,9 @@ var stepOutputFields = map[string][]string{
 	KindLinkReport:   {"clicks", "partial", "days", "updated_at", "daily.*", "breakdowns.*"},
 	KindSchedule:     {"publication_id", "job_id", "scheduled_at", "status", "renditions.*"},
 	KindPrivateReply: {"engagement_id", "job_id", "status", "text", "channel"}, KindCommentHandoff: {"engagement_id", "status"}, KindCommentReply: {"engagement_id", "job_id", "status", "text", "channel"},
-	KindReply: {"rendition_id", "job_id", "status"},
-	KindWait:  {"until"},
+	KindReply:    {"rendition_id", "job_id", "status"},
+	KindSaveIdea: {"id", "url", "title", "text", "type"},
+	KindWait:     {"until"},
 }
 
 func outputFields(step Step) []string {

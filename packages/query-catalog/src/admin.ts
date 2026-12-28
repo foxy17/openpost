@@ -5,6 +5,7 @@ import { openPostQueryPolicy, queryStaleTime, stableQueryStaleTime } from "./pol
 export type AISpendQuery = NonNullable<paths["/admin/ai-spend"]["get"]["parameters"]["query"]>;
 type HealthQuery = NonNullable<paths["/admin/provider-health"]["get"]["parameters"]["query"]>;
 type HealthWindow = NonNullable<HealthQuery["hours"]>;
+export type AIPriceStatus = components["schemas"]["AIPriceStatus"];
 export type InstanceOverview = components["schemas"]["InstanceOverviewResponse"];
 export type InstanceUserPage = components["schemas"]["InstanceUserPage"];
 export type AIPrompts = components["schemas"]["AIPromptsResponse"];
@@ -26,6 +27,7 @@ export interface AdminQueryAPI {
     query: AISpendQuery,
     signal: AbortSignal,
   ): Promise<components["schemas"]["SpendReport"]>;
+  getAIPrices(signal: AbortSignal): Promise<AIPriceStatus>;
   getProviderHealth(
     hours: HealthWindow,
     signal: AbortSignal,
@@ -46,7 +48,9 @@ const adminRoot = ["openpost", "v1", "admin"] as const;
 export const adminQueryKeys = {
   all: adminRoot,
   aiSpend: (userID: string, query: AISpendQuery) =>
-    [...adminRoot, "ai-spend", userID, query] as const,
+    [...adminQueryKeys.aiSpendRoot(userID), query] as const,
+  aiSpendRoot: (userID: string) => [...adminRoot, "ai-spend", userID] as const,
+  aiPrices: (userID: string) => [...adminRoot, "ai-prices", userID] as const,
   providerHealth: (userID: string, hours: HealthWindow) =>
     [...adminRoot, "provider-health", userID, hours] as const,
   overview: () => [...adminRoot, "overview"] as const,
@@ -70,6 +74,15 @@ export function aiSpendQueryOptions(
     queryKey,
     gcTime: 0,
     queryFn: ({ signal }: QueryFunctionContext<typeof queryKey>) => api.getAISpend(query, signal),
+  };
+}
+
+export function aiPricesQueryOptions(api: Pick<AdminQueryAPI, "getAIPrices">, userID: string) {
+  const queryKey = adminQueryKeys.aiPrices(userID);
+  return {
+    ...openPostQueryPolicy(queryStaleTime),
+    queryKey,
+    queryFn: ({ signal }: QueryFunctionContext<typeof queryKey>) => api.getAIPrices(signal),
   };
 }
 

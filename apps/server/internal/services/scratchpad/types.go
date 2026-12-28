@@ -18,10 +18,20 @@ var (
 	ErrForbidden = errors.New("workspace editor access is required for Scratchpad")
 )
 
+// An idea is a working note or a video waiting to be made.
+const (
+	KindNote  = "note"
+	KindVideo = "video"
+
+	// MaxText is the most characters one idea holds.
+	MaxText = 50000
+)
+
 //nolint:revive // Huma uses the type name in the shared OpenAPI schema registry.
 type ScratchpadItem struct {
 	ID             string    `json:"id"`
 	WorkspaceID    string    `json:"workspace_id"`
+	Kind           string    `json:"kind" required:"false" enum:"note,video"`
 	Text           string    `json:"text"`
 	SourceURL      string    `json:"source_url"`
 	SourceAuthor   string    `json:"source_author"`
@@ -40,6 +50,7 @@ type ScratchpadItem struct {
 //nolint:revive // Huma uses the type name in the shared OpenAPI schema registry.
 type ScratchpadInput struct {
 	WorkspaceID      string   `json:"workspace_id" minLength:"1"`
+	Kind             string   `json:"kind,omitempty" enum:"note,video" doc:"A new item is a note unless set. Omit it in an update to keep the current kind."`
 	Text             string   `json:"text,omitempty" maxLength:"50000" doc:"Working note visible only to Workspace editors and admins"`
 	SourceURL        string   `json:"source_url,omitempty" maxLength:"4096" doc:"Reference URL, never attached to a post"`
 	SourceAuthor     string   `json:"source_author,omitempty" maxLength:"500"`
@@ -85,6 +96,9 @@ func (in ScratchpadInput) validate(id string) error {
 	if !in.hasContent() {
 		return fmt.Errorf("%w: add a note, draft or source", ErrInvalid)
 	}
+	if in.Kind != "" && in.Kind != KindNote && in.Kind != KindVideo {
+		return fmt.Errorf("%w: kind must be note or video", ErrInvalid)
+	}
 	if !validDate(in.PlannedDate) {
 		return fmt.Errorf("%w: planned_date must be YYYY-MM-DD or empty", ErrInvalid)
 	}
@@ -94,7 +108,7 @@ func (in ScratchpadInput) validate(id string) error {
 			return fmt.Errorf("%w: expected an HTTP or HTTPS source URL", ErrInvalid)
 		}
 	}
-	if utf8.RuneCountInString(in.Text) > 50000 || utf8.RuneCountInString(in.DraftText) > 50000 || utf8.RuneCountInString(in.SourceExcerpt) > 50000 || utf8.RuneCountInString(in.SourceAuthor) > 500 || utf8.RuneCountInString(in.SourceURL) > 4096 {
+	if utf8.RuneCountInString(in.Text) > MaxText || utf8.RuneCountInString(in.DraftText) > MaxText || utf8.RuneCountInString(in.SourceExcerpt) > MaxText || utf8.RuneCountInString(in.SourceAuthor) > 500 || utf8.RuneCountInString(in.SourceURL) > 4096 {
 		return fmt.Errorf("%w: text or attribution exceeds the field limit", ErrInvalid)
 	}
 	return in.validateSourceIDs(id)
