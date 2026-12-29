@@ -100,9 +100,9 @@ func TestReelInsightsAreAskedOnlyWhereInstagramHasThem(t *testing.T) {
 	reelMeasurements(t, NewInstagramAdapter("id", "secret", ""), "")
 	require.Len(t, *asked, 1, "a photo has no watch time")
 
-	asked = answerReel(t, reelBase, nil)
+	asked = answerReel(t, reelBase, map[string]float64{"replies": 2})
 	reelMeasurements(t, NewInstagramAdapter("id", "secret", ""), "story")
-	require.Len(t, *asked, 1, "a story is not a reel")
+	require.Equal(t, []string{"views,reach,replies,shares"}, *asked, "a story is not a reel")
 
 	asked = answerReel(t, reelBase, nil)
 	reelMeasurements(t, NewInstagramLoginAdapter("id", "secret", ""), "short_video")

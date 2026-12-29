@@ -55,8 +55,8 @@ func (i *InstagramAdapter) FetchContentAnalyticsMeasurements(ctx context.Context
 	}
 	measured := describedInstagramValues(values, AnalyticsMetricSubjectContent)
 	// Several posts in one output would need their averages weighed, so only a
-	// single reel gets them. A story is a video without reel insights.
-	if len(videos) == 1 && input.Profile != "story" && input.OutputProfile != "instagram.story" {
+	// single reel gets them. Stories are never named as videos.
+	if len(videos) == 1 {
 		i.addReelInsights(ctx, accessToken, videos[0], measured)
 	}
 	return measured, nil

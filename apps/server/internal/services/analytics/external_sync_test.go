@@ -43,6 +43,7 @@ func TestExternalHistoryCollectsOnlyVerifiedMissingPosts(t *testing.T) {
 	_, err := s.db.NewInsert().Model(&models.Rendition{ID: "stored", PublicationID: post.ID, SocialAccountID: a.ID, Platform: a.Platform, Status: models.RenditionStatusPublished, ExternalID: "ours"}).Exec(ctx)
 	require.NoError(t, err)
 	h.page = func(r platform.NativePostRequest) platform.NativePostPage {
+		require.True(t, r.IncludeReposts)
 		require.Equal(t, a.AccountID, r.AccountID)
 		return platform.NativePostPage{Items: []platform.NativePostItem{historyItem("old", at), historyItem("old", at), historyItem("ours", at), historyItem("ancient", at.AddDate(-2, 0, 0))}}
 	}
@@ -83,12 +84,14 @@ func TestExternalProgressAndSweepExcludeLateDelivery(t *testing.T) {
 	require.NoError(t, err)
 
 	// The receipt arrives after discovery. Its next measurement would be due
-	// before the following scan, but only the rendition should be measured.
+	// before the following history scan. Isolate that from recent discovery.
 	post := seedAnalyticsPublication(t, s.db, a.WorkspaceID, "published", now)
 	_, err = s.db.NewInsert().Model(&models.Rendition{
 		ID: "stored", PublicationID: post.ID, SocialAccountID: a.ID, Platform: a.Platform,
 		Status: models.RenditionStatusPublished, ExternalID: "late",
 	}).Exec(ctx)
+	require.NoError(t, err)
+	_, err = s.db.ExecContext(ctx, "UPDATE analytics_external_settings SET recent_scan_at=NULL")
 	require.NoError(t, err)
 	now = now.Add(7 * time.Hour)
 	queued, err := s.enqueueExternal(ctx, a.WorkspaceID, now, false)
@@ -136,6 +139,9 @@ func TestExternalBackfillRetainsCursorAcrossRepeatSavesAndBudget(t *testing.T) {
 			}
 			return page
 		}
+		if req.Cursor == "" {
+			return platform.NativePostPage{}
+		}
 		require.Equal(t, "resume", req.Cursor)
 		return platform.NativePostPage{Items: []platform.NativePostItem{historyItem("old", now.AddDate(-2, 0, 0))}}
 	}
@@ -147,7 +153,7 @@ func TestExternalBackfillRetainsCursorAcrossRepeatSavesAndBudget(t *testing.T) {
 	state, err := s.ConfigureExternal(ctx, a.WorkspaceID, a.ID, choice)
 	require.NoError(t, err)
 	require.Equal(t, "partial", state.Status)
-	_, err = s.db.ExecContext(ctx, "UPDATE analytics_external_settings SET pages_used=10")
+	_, err = s.db.ExecContext(ctx, "UPDATE analytics_external_settings SET pages_used=32")
 	require.NoError(t, err)
 	require.NoError(t, s.syncExternal(ctx, a.ID))
 	now = now.Add(sweepInterval)
@@ -163,7 +169,7 @@ func TestExternalBackfillRetainsCursorAcrossRepeatSavesAndBudget(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "complete", state.Status)
 	require.Equal(t, 18, state.Measured)
-	require.Equal(t, 2, calls)
+	require.Equal(t, 3, calls, "one fresh page and two history pages")
 }
 
 func TestExternalMeasurementLimitAllowsRemainingPages(t *testing.T) {
@@ -191,9 +197,10 @@ func TestExternalMeasurementLimitAllowsRemainingPages(t *testing.T) {
 	require.Equal(t, 3, st.Tracked)
 	require.Equal(t, "cost_limited", st.Status)
 	require.Equal(t, 1, h.contentCalls)
-	now = time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 	require.NotNil(t, st.NextScanAt)
-	require.True(t, st.NextScanAt.Equal(now), "metrics resume at midnight, before the next listing scan: %v", st.NextScanAt)
+	require.True(t, st.NextScanAt.Equal(time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC)), "recent discovery still runs independently")
+	now = time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+
 	require.NoError(t, s.syncExternal(ctx, a.ID))
 	st, err = s.ExternalStatus(ctx, a.WorkspaceID, a.ID)
 	require.NoError(t, err)
@@ -208,7 +215,7 @@ func TestExternalSettingsKeepActiveBackoffVisible(t *testing.T) {
 	s.now = func() time.Time { return now }
 	_, err := s.ConfigureExternal(ctx, a.WorkspaceID, a.ID, ExternalAnalyticsChange{Enabled: true, Automatic: true})
 	require.NoError(t, err)
-	_, err = s.db.ExecContext(ctx, "UPDATE analytics_external_settings SET status='cost_limited',budget_day='2026-01-01',pages_used=10,reads_used=100,retry_at='2026-01-02T00:00:00Z'")
+	_, err = s.db.ExecContext(ctx, "UPDATE analytics_external_settings SET status='cost_limited',budget_day='2026-01-01',pages_used=32,reads_used=100,retry_at='2026-01-02T00:00:00Z'")
 	require.NoError(t, err)
 	st, err := s.ConfigureExternal(ctx, a.WorkspaceID, a.ID, ExternalAnalyticsChange{Enabled: true, Automatic: true, HistoryDays: 30})
 	require.NoError(t, err)
@@ -338,4 +345,71 @@ func TestExternalLinkKeepsPaginationFilterUntilTheEnd(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, state.Tracked)
 	require.Equal(t, "complete", state.Status)
+}
+
+func TestExternalHistoryAfterChangingConnection(t *testing.T) {
+	for _, network := range []string{"threads", "facebook", "instagram", "linkedin", "mastodon"} {
+		t.Run(network, func(t *testing.T) {
+			ctx := t.Context()
+			s, previous, h := historyFixture(t)
+			previous.Platform, previous.IsActive = network, false
+			_, err := s.db.NewUpdate().Model(&previous).Column("platform", "is_active").WherePK().Exec(ctx)
+			require.NoError(t, err)
+			seedExternalAccounts(t, s.db, network)
+			_, err = s.db.ExecContext(ctx, "UPDATE social_accounts SET granted_scopes='read' WHERE id=?", network)
+			require.NoError(t, err)
+			s.SetProvider(platform.AccountProviderKey(network, "", ""), h)
+			now := time.Now().UTC().Truncate(time.Second)
+			at := now.Add(-48 * time.Hour)
+			pub := seedAnalyticsPublication(t, s.db, previous.WorkspaceID, "original", at)
+			_, err = s.db.NewInsert().Model(&models.Rendition{
+				ID: "delivery", PublicationID: pub.ID, SocialAccountID: previous.ID, Platform: network,
+				Status: models.RenditionStatusPublished, ExternalID: "remote-first",
+			}).Exec(ctx)
+			require.NoError(t, err)
+			// A backfill already saved the root. The next page includes a thread reply.
+			first := externalPost{"first", network, network, at, 40, 5}
+			seedExternalPost(t, s.db, first, now)
+			seedExternalReading(t, s.db, first, at, 40, 5)
+			_, err = s.db.NewInsert().Model(&models.PublicationSegment{ID: "source", PublicationID: pub.ID}).Exec(ctx)
+			require.NoError(t, err)
+			_, err = s.db.NewInsert().Model(&models.RenditionSegment{ID: "part", RenditionID: "delivery", PublicationSegmentID: "source", ExternalID: "remote-reply"}).Exec(ctx)
+			require.NoError(t, err)
+			// The same ID in someone else's workspace cannot suppress this post.
+			_, err = s.db.NewInsert().Model(&models.Workspace{ID: "other", OrganizationID: "organization-1", Name: "Other", CreatedAt: now}).Exec(ctx)
+			require.NoError(t, err)
+			other := previous
+			other.ID, other.WorkspaceID = "other-account", "other"
+			_, err = s.db.NewInsert().Model(&other).Exec(ctx)
+			require.NoError(t, err)
+			otherPost := seedAnalyticsPublication(t, s.db, other.WorkspaceID, "elsewhere", at)
+			_, err = s.db.NewInsert().Model(&models.Rendition{
+				ID: "other-delivery", PublicationID: otherPost.ID, SocialAccountID: other.ID, Platform: network,
+				Status: models.RenditionStatusPublished, ExternalID: "different",
+			}).Exec(ctx)
+			require.NoError(t, err)
+			h.page = func(platform.NativePostRequest) platform.NativePostPage {
+				return platform.NativePostPage{Items: []platform.NativePostItem{historyItem("remote-reply", at), historyItem("different", at)}}
+			}
+			_, err = s.ConfigureExternal(ctx, previous.WorkspaceID, network, ExternalAnalyticsChange{Enabled: true, Automatic: true, HistoryDays: 30})
+			require.NoError(t, err)
+			require.NoError(t, s.syncExternal(ctx, network))
+			st, err := s.ExternalStatus(ctx, previous.WorkspaceID, network)
+			require.NoError(t, err)
+			overview, err := s.OverviewWithOptions(ctx, previous.WorkspaceID, 7, OverviewOptions{})
+			require.NoError(t, err)
+			if network == "mastodon" {
+				require.Equal(t, 3, st.Tracked, "instance-local IDs can repeat")
+				require.Equal(t, 4, overview.ContentTotal)
+				return
+			}
+			require.Equal(t, 1, st.Tracked)
+			require.Equal(t, 1, h.contentCalls)
+			require.Equal(t, 2, overview.ContentTotal)
+			require.Zero(t, overview.PeriodTotals.Engagement.Value)
+			var stored []string
+			require.NoError(t, s.db.NewRaw("SELECT provider_post_id FROM analytics_external_posts ORDER BY provider_post_id").Scan(ctx, &stored))
+			require.Equal(t, []string{"different", "remote-first"}, stored, "retain old data without storing a duplicate reply")
+		})
+	}
 }

@@ -75,11 +75,16 @@ type NativePostRequest struct {
 	Cursor         string
 	PublishedAfter time.Time
 	PageSize       int
+	// IncludeReposts lets Analytics discover a repost with its own measurable
+	// identity. The imported-posts library requests only original content.
+	IncludeReposts bool
 }
 
 // NativePostItem is the bounded provider-neutral projection returned by a
 // native reader. Origin is always external; there is no raw response field.
 type NativePostItem struct {
+	// IsStory marks temporary content discovered by Analytics only.
+	IsStory bool
 	// IdentityAliases contains provider-confirmed alternate IDs, never caption matches.
 	IdentityAliases  []string
 	ProviderPostID   string

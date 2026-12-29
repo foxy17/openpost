@@ -202,6 +202,12 @@ func (i *InstagramAdapter) fetchContentValues(ctx context.Context, accessToken s
 	total := AnalyticsValues{}
 	videos := []string{}
 	for _, externalID := range uniqueNonEmpty(input.ExternalIDs) {
+		if input.Profile == "story" || input.OutputProfile == "instagram.story" {
+			if err := i.fetchStoryInsights(ctx, accessToken, externalID, total); err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
 		baseQuery := url.Values{"fields": {"like_count,comments_count,media_type"}}
 		body, err := doMetaRequest(ctx, http.MethodGet, i.graphURL(externalID)+"?"+baseQuery.Encode(), nil, bearerHeaders(accessToken))
 		if err != nil {

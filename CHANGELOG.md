@@ -4,6 +4,77 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.48.0] - 2026-12-28
+
+### Added
+
+- A connected agent now gets one page that explains how to make a video with you: cut it, add motion graphics made with any tool, ask you to approve, and export. Clients that list prompts show it as **Make a video together**. [#658](https://github.com/getopenpost/openpost/issues/658)
+- Leave notes on your video: press **N**, write what should change and circle the part you mean. Your agent reads them, answers each one, and asks you to approve the cut, the storyboard and the final video. Notes stay with their moment when the edit around them changes. [#658](https://github.com/getopenpost/openpost/issues/658)
+- When a file in your connected folder is saved again, by you or by your agent, its clips show the new version and keep their place, trims, effects and animation. This makes graphics from HyperFrames, Remotion and similar tools easy to change after they are on the timeline. [#658](https://github.com/getopenpost/openpost/issues/658)
+- A mask can apply to the next layer only, so a masked graphic no longer cuts into the video below it. Agents can set masks and blend modes too. [#658](https://github.com/getopenpost/openpost/issues/658)
+
+### Changed
+
+- Agents make a video in far fewer steps: one call can import, place and transcribe, words are cut and graphics placed by word number, and a request for your approval returns your answer. Replies are much shorter, which makes each video cheaper. [#658](https://github.com/getopenpost/openpost/issues/658)
+- One undo takes back everything an agent changed in one request. [#658](https://github.com/getopenpost/openpost/issues/658)
+- An agent can undo several of its own video edits in a row. It still never undoes yours. [#658](https://github.com/getopenpost/openpost/issues/658)
+- **Replace media** swaps a picture for a video, or the other way round, and keeps the clip's place and look. [#658](https://github.com/getopenpost/openpost/issues/658)
+- Videos with a transparent graphic on top export about twice as fast. In a test with 5 seconds of 1080p, a transparent WebM went from 11.8 to 6.4 seconds and a ProRes MOV from 14.3 to 6.6. [#658](https://github.com/getopenpost/openpost/issues/658)
+- Folder imports skip `node_modules`. [#658](https://github.com/getopenpost/openpost/issues/658)
+
+### Fixed
+
+- A transparent MOV could lose its transparency in the preview after the project was opened again. [#658](https://github.com/getopenpost/openpost/issues/658)
+- A new name, note or canvas size set while a Cloud Video Project was saving could be lost. [#658](https://github.com/getopenpost/openpost/issues/658)
+- Relinking a video right after opening its project could keep showing the old file in the preview. [#658](https://github.com/getopenpost/openpost/issues/658)
+- Agents that cut words from separate parts of a clip no longer lose the speech between them, and the reported length counts the pauses that go too. [#658](https://github.com/getopenpost/openpost/issues/658)
+- Words before a pause now end when the voice does. Transcripts used to stretch them to the next sentence, which hid the pause from cleanup and kept the caption on screen. [#658](https://github.com/getopenpost/openpost/issues/658)
+- Cutting words after a pause no longer leaves the first moment of the cut word in the video. Words now start when the voice does, so captions and graphics placed on them do too. Transcribe a recording again to get this for one you already have. [#658](https://github.com/getopenpost/openpost/issues/658)
+- Cutting words next to an earlier cut no longer leaves a short sound between them. [#658](https://github.com/getopenpost/openpost/issues/658)
+- Shortening pauses no longer leaves short silent clips where a pause meets an earlier cut. [#658](https://github.com/getopenpost/openpost/issues/658)
+- Replacing a clip's media with a file of the same length keeps every frame. WebM files could come out one frame short, which flashed the layer below. [#658](https://github.com/getopenpost/openpost/issues/658)
+- **Save current frame**, **Copy frame**, **Check mix** and the button that makes an export instant work again. They stopped with an error in the released app. [#658](https://github.com/getopenpost/openpost/issues/658)
+
+## [9.47.0] - 2026-12-28
+
+### Changed
+
+- After you verify a new Cloud account and acknowledge the privacy policy, the founder’s private Discord notification includes your name, username, email, signup time and a link to your customer record. Only the owner can open the record.
+
+## [9.46.0] - 2026-12-28
+
+### Fixed
+
+- When OpenPost rejects a workspace or draft save because the browser and server disagree on the site address, the error now points to the public URL and reverse proxy settings. [#657](https://github.com/getopenpost/openpost/issues/657)
+- When you switch connections on Facebook, Threads, Instagram or LinkedIn, Analytics counts a post published through OpenPost once, even if it also appears in the new connection’s history.
+- Adding a post link during a backfill keeps your place in the account history.
+- Server admins connecting Instagram directly now see a reminder to accept the tester invitation if their Meta app is in development.
+
+### Added
+
+- Analytics can include reposts from direct LinkedIn and Threads connections when the network returns your repost with its own ID. Personal LinkedIn profiles need approved post read access.
+- New eligible accounts bring up to 90 days of posts into Analytics. Choose **Include posts made elsewhere** to change the window or stop tracking.
+- Select a LinkedIn personal profile to see daily totals across posts when LinkedIn grants access. Eligible Instagram accounts connected through Facebook Login can track active Stories.
+- Direct X accounts can track original posts and quotes with a workspace budget. Paid reads stay off until you approve them.
+
+### Changed
+
+- Analytics groups inactive accounts under **Past connections**. You can still select them to see earlier results.
+- OpenPost checks recent posts during backfills and collects Bluesky and TikTok metrics in batches.
+
+## [9.45.0] - 2026-12-28
+
+### Added
+
+- Track reactions on new Telegram channel posts, including posts you send outside OpenPost. Turn on **New posts from now on** for a connected channel. Telegram bots cannot read earlier posts. [#659](https://github.com/getopenpost/openpost/issues/659)
+- See Slack channel members, reactions and replies on bot posts, PieFed account totals and Snapchat Public Profile subscriber counts when available. Slack message metrics require `reactions:read`. [#659](https://github.com/getopenpost/openpost/issues/659)
+
+### Fixed
+
+- Analytics can keep measuring posts while history discovery waits for its daily limit. The first reading of an older post sets its baseline, and later gains that day now count. [#659](https://github.com/getopenpost/openpost/issues/659)
+- Mastodon and Pixelfed imports now accept only public original posts. History collection can continue past a full page of filtered posts. [#659](https://github.com/getopenpost/openpost/issues/659)
+- Older Pins can refresh again. Analytics keeps lifetime reactions and comments separate from recent saves, checks which account owns each post and uses the selected YouTube channel’s reporting dates. [#659](https://github.com/getopenpost/openpost/issues/659)
+
 ## [9.44.1] - 2026-12-27
 
 ### Fixed
