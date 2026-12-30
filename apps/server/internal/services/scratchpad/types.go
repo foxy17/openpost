@@ -45,6 +45,8 @@ type ScratchpadItem struct {
 	PublicationID  string    `json:"publication_id,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
+	// DeleteAt is set only on ideas a workflow saved with a limit.
+	DeleteAt *time.Time `json:"delete_at,omitempty" doc:"When this idea is deleted automatically. Set by the workflow that saved it."`
 }
 
 //nolint:revive // Huma uses the type name in the shared OpenAPI schema registry.

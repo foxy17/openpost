@@ -20433,6 +20433,11 @@ export interface components {
             readonly $schema?: string;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description When this idea is deleted automatically. Set by the workflow that saved it.
+             */
+            delete_at?: string;
             draft_text: string;
             id: string;
             /** @enum {string} */

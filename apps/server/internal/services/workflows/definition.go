@@ -290,8 +290,23 @@ func validateRequiredInputs(step Step) error {
 		if kind, set := step.Inputs["type"]; set && kind.Literal != "video" && kind.Literal != "note" {
 			return invalid(step.Name + ": choose video or note")
 		}
+		if days, set := step.Inputs["delete_after_days"]; set && !validKeepDays(days) {
+			return invalid(step.Name + ": delete ideas after 1 to 365 days, or leave it empty to keep them")
+		}
 	}
 	return requireInputs(step.Name, step.Inputs, requiredInputs[step.Kind])
+}
+
+// validKeepDays accepts an empty limit, and a reference, which is checked when it is used.
+func validKeepDays(days Value) bool {
+	switch value := days.Literal.(type) {
+	case nil:
+		return true
+	case float64:
+		return value >= 1 && value <= 365 && value == float64(int(value))
+	default:
+		return value == ""
+	}
 }
 
 func requireInputs(name string, inputs map[string]Value, fields []string) error {

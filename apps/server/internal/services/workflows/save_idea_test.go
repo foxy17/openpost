@@ -22,6 +22,15 @@ func TestSaveIdeaStepNeedsTextAndAKnownType(t *testing.T) {
 	require.ErrorContains(t, Validate(definition(map[string]Value{"type": {Literal: "video"}}, "ok"), true), "configure text")
 	require.ErrorContains(t, Validate(definition(inputs("podcast"), "ok"), true), "video or note")
 	require.ErrorContains(t, Validate(definition(inputs("video"), "{{idea.revision}}"), true), "does not exist")
+	for days, ok := range map[any]bool{float64(4): true, float64(365): true, "": true, nil: true, float64(0): false, float64(366): false, 1.5: false, "soon": false} {
+		limited := inputs("video")
+		limited["delete_after_days"] = Value{Literal: days}
+		if err := Validate(definition(limited, "ok"), true); ok {
+			require.NoError(t, err, days)
+		} else {
+			require.ErrorContains(t, err, "1 to 365 days", days)
+		}
+	}
 }
 
 func TestSaveIdeaPreviewShowsTheTextWithoutAnID(t *testing.T) {

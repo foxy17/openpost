@@ -43,6 +43,7 @@ import (
 	"github.com/openpost/backend/internal/services/publishrecovery"
 	repostservice "github.com/openpost/backend/internal/services/reposts"
 	"github.com/openpost/backend/internal/services/repurpose"
+	"github.com/openpost/backend/internal/services/scratchpad"
 	"github.com/openpost/backend/internal/services/tokenmanager"
 	"github.com/openpost/backend/internal/services/trackedlinks"
 	"github.com/openpost/backend/internal/services/videoprocessing"
@@ -661,6 +662,13 @@ func (w *BackgroundWorker) pruneFinishedJobs(ctx context.Context) {
 	}
 	if runs > 0 {
 		log.Printf("[Worker %s] pruned %d finished planning run(s) past retention\n", w.workerID, runs)
+	}
+	ideas, err := scratchpad.DeleteExpired(ctx, w.db)
+	if err != nil && ctx.Err() == nil {
+		log.Printf("[Worker %s] failed to delete expired ideas: %v\n", w.workerID, err)
+	}
+	if ideas > 0 {
+		log.Printf("[Worker %s] deleted %d idea(s) past their workflow's limit\n", w.workerID, ideas)
 	}
 }
 

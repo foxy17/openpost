@@ -29,12 +29,21 @@
 		references: Reference[];
 		connections?: Connection[];
 	} = $props();
+	const limit = $derived(step.inputs?.delete_after_days);
+	const deletesIdeas = $derived(
+		step.kind === 'save_idea' && Boolean(limit?.literal || limit?.reference)
+	);
 </script>
 
 <div class="space-y-5">
 	{#if step.kind === 'merge'}
 		<p class="text-xs leading-5 text-muted-foreground">
 			{m.workflows_merge_help()}
+		</p>
+	{/if}
+	{#if deletesIdeas}
+		<p class="text-xs leading-5 text-muted-foreground">
+			{m.workflows_save_idea_delete_after_help()}
 		</p>
 	{/if}
 	{#if step.kind === 'http_request'}

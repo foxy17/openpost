@@ -172,7 +172,9 @@
 								onclick={plan}>{day}</button
 							>{:else if linked && draft}{m.activity_status_draft()}{:else}{formatRelativeTime(
 								item.created_at
-							)}{/if}
+							)}{/if}{#if item.delete_at}&nbsp;· {m.scratchpad_deletes({
+								date: formatDate(item.delete_at)
+							})}{/if}
 					</span>
 					<ObjectActionsMenu
 						class="relative z-1 ms-auto pointer-fine:opacity-0 pointer-fine:group-focus-within/item:opacity-100 pointer-fine:group-hover/item:opacity-100 pointer-fine:aria-expanded:opacity-100"

@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/openpost/backend/internal/idempotency"
 	"github.com/openpost/backend/internal/services/workspaceaccess"
 	"github.com/openpost/backend/internal/textsearch"
 	"github.com/uptrace/bun"
@@ -34,7 +33,7 @@ func authorize(ctx context.Context, db bun.IDB, actor workspaceaccess.ActorFacts
 
 func items(db bun.IDB, workspaceID string) *bun.SelectQuery {
 	return db.NewSelect().TableExpr("scratchpad_items AS s").Where("s.workspace_id = ?", workspaceID).
-		ColumnExpr("s.id, s.workspace_id, s.kind, s.text, s.source_url, s.source_author, s.source_excerpt, s.draft_text, s.revision, s.created_at, s.updated_at").
+		ColumnExpr("s.id, s.workspace_id, s.kind, s.text, s.source_url, s.source_author, s.source_excerpt, s.draft_text, s.revision, s.created_at, s.updated_at, s.delete_at").
 		ColumnExpr("COALESCE(s.planned_date::text,'') AS planned_date, COALESCE(s.voice_profile_id,'') AS voice_profile_id, COALESCE(s.publication_id,'') AS publication_id").
 		ColumnExpr("(SELECT COALESCE(jsonb_agg(media_id ORDER BY position),'[]') FROM scratchpad_media WHERE item_id=s.id) AS media_ids").
 		ColumnExpr("(SELECT COALESCE(jsonb_agg(reference_id ORDER BY position),'[]') FROM scratchpad_references WHERE item_id=s.id) AS reference_ids")
@@ -91,23 +90,6 @@ func (s *Service) Create(ctx context.Context, actor workspaceaccess.ActorFacts, 
 		return ScratchpadItem{}, ErrInvalid
 	}
 	return s.save(ctx, actor, uuid.NewString(), in)
-}
-
-// CreateOnce saves one item for a receipt. A replay returns the same item ID.
-func (s *Service) CreateOnce(ctx context.Context, actor workspaceaccess.ActorFacts, receipt idempotency.Request, in ScratchpadInput) (string, error) {
-	id := uuid.NewString()
-	if in.ExpectedRevision != 0 {
-		return "", ErrInvalid
-	}
-	if err := in.validate(id); err != nil {
-		return "", err
-	}
-	return idempotency.Create(ctx, s.db, receipt, in, func(ctx context.Context, tx bun.Tx) (string, error) {
-		if err := authorize(ctx, tx, actor, in.WorkspaceID); err != nil {
-			return "", err
-		}
-		return id, insert(ctx, tx, id, in)
-	})
 }
 
 func (s *Service) Update(ctx context.Context, actor workspaceaccess.ActorFacts, id string, in ScratchpadInput) (ScratchpadItem, error) {

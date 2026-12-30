@@ -22,6 +22,17 @@ describe('save idea', () => {
 		const issues = workflowIssues({ schema: 1, source: { kind: 'manual' }, steps: [step] });
 		expect(issues.map((issue) => issue.field)).toEqual([]);
 	});
+	it.each([
+		[4, []],
+		['', []],
+		[0, ['delete_after_days']],
+		[366, ['delete_after_days']]
+	])('checks a limit of %s days', (days, fields) => {
+		const step = newStep('save_idea');
+		step.inputs.delete_after_days = { literal: days };
+		const issues = workflowIssues({ schema: 1, source: { kind: 'manual' }, steps: [step] });
+		expect(issues.map((issue) => issue.field)).toEqual(fields);
+	});
 	it('turns a draft into an idea and back without losing its words', () => {
 		const step = draft();
 		switchSave(step, 'save_idea');

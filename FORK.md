@@ -8,7 +8,7 @@ The `custom` branch is the latest OpenPost release plus these changes:
 - Workflow AI decisions and routers can set a timeout (up to 150 seconds).
 - Workflow HTTP steps can wait up to 300 seconds.
 - A Repeat step runs other steps again until a check passes, for up to five rounds (`repeat*.go`, `repeat*.ts`, `repeat-fields.svelte`, `redo-fields.svelte`).
-- A Save idea step keeps a result on the Ideas page, where Videos lists scripts apart from notes (`workflow_ideas.go`, `save-idea.ts`, `save-target.svelte`).
+- A Save idea step keeps a result on the Ideas page, where Videos lists scripts apart from notes. It can delete its ideas after some days, counted from when each was saved (`workflow_ideas.go`, `save-idea.ts`, `save-target.svelte`).
 - A Python step runs scripts with PyPI packages in a separate container (`pythonrunner/`, `pythonpackages/`, `deploy/python-runner/`, `fork-python-runner.yml`).
 - Workflow AI calls get an estimated cost from public list prices, fetched daily from models.dev, or from your own prices (`aiprices/`, `ai_cost.go`, `AIPrices.svelte`).
 - The workflow editor wraps steps into rows, docks settings beside the canvas, edits several steps at once and shows a run on the same canvas (`canvas-*.ts`, `wire*`, `run-view.ts`, `run-history.svelte`, `selection-panel.svelte`).

@@ -3496,7 +3496,7 @@
 						"type": "string"
 					},
 					"app_password": {
-						"description": "Bluesky app password (Settings > App Passwords)",
+						"description": "Bluesky app password (Settings \u003e App Passwords)",
 						"type": "string"
 					},
 					"handle": {
@@ -14715,7 +14715,7 @@
 						"type": "string"
 					},
 					"challenge": {
-						"description": "TXT value for _openpost.<hostname>. Admins only",
+						"description": "TXT value for _openpost.\u003chostname\u003e. Admins only",
 						"type": "string"
 					},
 					"hostname": {
@@ -27259,6 +27259,11 @@
 						"type": "string"
 					},
 					"created_at": {
+						"format": "date-time",
+						"type": "string"
+					},
+					"delete_at": {
+						"description": "When this idea is deleted automatically. Set by the workflow that saved it.",
 						"format": "date-time",
 						"type": "string"
 					},

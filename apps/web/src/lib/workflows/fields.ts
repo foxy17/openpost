@@ -99,7 +99,12 @@ export function stepFields(
 			field('title', m.workflows_sample_title()),
 			inputText,
 			field('source_url', m.scratchpad_source()),
-			field('planned_date', m.workflows_save_idea_date(), { placeholder: '2027-01-31' })
+			field('planned_date', m.workflows_save_idea_date(), { placeholder: '2027-01-31' }),
+			field('delete_after_days', m.workflows_save_idea_delete_after(), {
+				numeric: true,
+				min: 1,
+				max: 365
+			})
 		],
 		build_draft: () => [
 			text,
