@@ -621,7 +621,11 @@ func (s *Service) syncRendition(ctx context.Context, renditionID string) error {
 	if err != nil {
 		return s.recordFailure(ctx, subjectRendition, rendition.ID, account, adapter, err)
 	}
-	return s.recordSuccess(ctx, account, &rendition, values, metadata, providerContentCadence(account.Platform, s.now().Sub(publishedAt)))
+	if err := s.recordSuccess(ctx, account, &rendition, values, metadata, providerContentCadence(account.Platform, s.now().Sub(publishedAt))); err != nil {
+		return err
+	}
+	s.syncPoll(ctx, adapter, token, rendition)
+	return nil
 }
 
 func (s *Service) resolveAndStoreContentURL(

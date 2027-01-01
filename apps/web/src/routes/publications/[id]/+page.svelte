@@ -56,6 +56,7 @@
 	import PostComments from './post-comments.svelte';
 	import PostDestinations from './post-destinations.svelte';
 	import PostGrowth from './post-growth.svelte';
+	import PostPolls from './post-polls.svelte';
 	import CommentReplies from '#lib/comment-replies/post-section.svelte';
 	import PostPreview from './post-preview.svelte';
 	import {
@@ -652,6 +653,13 @@
 							{#if resultsAvailable}
 								{#key publication.id}
 									{#if publication.renditions?.some(({ platform }) => platform === 'instagram')}
+										<PostPolls
+											workspaceId={publication.workspace_id}
+											publicationId={publication.id}
+											{accountLabel}
+											{timeZone}
+											{now}
+										/>
 										<PostGrowth
 											workspaceId={publication.workspace_id}
 											publicationId={publication.id}

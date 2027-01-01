@@ -31,8 +31,9 @@ import (
 const v8Tables = 266
 
 // forkTables counts what this fork adds: ai_prices and ai_price_sync (9002),
-// python_packages (9003), comment_reply_defaults and comment_reply_posts (9004).
-const forkTables = 5
+// python_packages (9003), comment_reply_defaults and comment_reply_posts (9004),
+// rendition_polls (9006).
+const forkTables = 6
 
 func appliedSchemaVersions(t *testing.T, db *bun.DB) []int64 {
 	t.Helper()

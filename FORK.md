@@ -15,6 +15,7 @@ The `custom` branch is the latest OpenPost release plus these changes:
 - Instagram photos, carousels and Reels can carry a caption poll when the account is connected through Facebook Login.
 - When YouTube refuses a custom thumbnail because the channel is not phone-verified, the post counts as published with a warning, and its playlist, translations and captions are still added.
 - Instagram posts are measured every hour for a week, then daily up to 30 days, with watch time, skip rate and wider totals for reels. The post page charts the growth (`instagram_reel_insights.go`, `post_growth.go`, `post-growth.*`).
+- The post page shows the votes of an Instagram poll that OpenPost published, read together with the post's numbers (`instagram_poll_results.go`, `post_polls.go`, `post-polls.*`).
 - AI can answer new Instagram comments, set per post with workspace defaults: context, model, and whether replies wait for approval (`comment_reply_*.go`, `comment_replies.go`, `comment-replies/`).
 - The account menu links to this source code.
 

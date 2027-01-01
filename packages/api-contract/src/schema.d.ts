@@ -1546,6 +1546,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/analytics/posts/{publication_id}/polls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the poll results of one post
+         * @description Returns the latest stored votes of the post's Instagram polls. Never contacts a provider.
+         */
+        get: operations["get-post-polls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/analytics/refresh": {
         parameters: {
             query?: never;
@@ -13639,6 +13659,15 @@ export interface components {
             readonly $schema?: string;
             items: components["schemas"]["PostGrowth"][];
         };
+        GetPostPollsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/GetPostPollsOutputBody.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["PostPoll"][];
+        };
         GetPostResultsOutputBody: {
             /**
              * Format: uri
@@ -17266,6 +17295,11 @@ export interface components {
             status: string;
             token?: string;
         };
+        PollOptionResult: {
+            /** Format: double */
+            share: number;
+            text: string;
+        };
         PostBuilderStatusOutputBody: {
             /**
              * Format: uri
@@ -17326,6 +17360,18 @@ export interface components {
             label: string;
             review_flags: components["schemas"]["ReviewFlag"][] | null;
             skipped: components["schemas"]["SkippedDestination"][] | null;
+        };
+        PostPoll: {
+            account_id: string;
+            /** Format: date-time */
+            checked_at: string;
+            /** Format: date-time */
+            ends_at?: string;
+            options: components["schemas"]["PollOptionResult"][];
+            platform: string;
+            rendition_id: string;
+            /** Format: int64 */
+            total_votes: number;
         };
         PostReference: {
             cid: string;
@@ -30870,6 +30916,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GetPostGrowthOutputBody"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-post-polls": {
+        parameters: {
+            query: {
+                /** @description Workspace ID */
+                workspace_id: string;
+            };
+            header?: never;
+            path: {
+                /** @description Publication ID */
+                publication_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GetPostPollsOutputBody"];
                 };
             };
             /** @description Bad Request */

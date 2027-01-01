@@ -533,6 +533,7 @@ export const analyticsSamples: Samples = {
 				.map(growth)
 		})
 	},
+	'/analytics/posts/{publication_id}/polls': { get: { items: [] } },
 	'/workspaces/{workspace_id}/links/report': {
 		get: {
 			breakdowns: [],

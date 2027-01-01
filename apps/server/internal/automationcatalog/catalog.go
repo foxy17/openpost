@@ -166,6 +166,7 @@ var operations = []Operation{
 	readDisabled("get-analytics-top-posts"),
 	readDisabled("get-post-results"),
 	readDisabled("get-post-growth"),
+	readDisabled("get-post-polls"),
 	withSelectors(read("list-jobs", ExposureAlpha), workspaceSelector()),
 	withSelectors(read("list-notifications", ExposureAlpha), workspaceSelector()),
 	withSelectors(read("list-engagement", ExposureAlpha), workspaceSelector(), accountSelector()),
